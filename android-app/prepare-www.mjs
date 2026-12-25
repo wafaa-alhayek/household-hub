@@ -23,5 +23,6 @@ swap("const base=`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/`;"
 swap('<script src="./qrcode.min.js"></script>', '<script src="./qrcode.min.js"></script>\n<script src="./jsQR.js"></script>');
 fs.writeFileSync(out + "index.html", html);
 for (const f of ["qrcode.min.js", "manifest.json", "icon-192.png", "icon-512.png"]) fs.copyFileSync(src + f, out + f);
+fs.cpSync(src + "fonts", out + "fonts", { recursive: true });
 fs.copyFileSync("node_modules/jsqr/dist/jsQR.js", out + "jsQR.js");
 console.log("www ready, firebase", version);

@@ -1,6 +1,6 @@
 // Household Hub service worker: makes the app open with no internet after the first visit.
-const CACHE = "hh-v3";
-const PRECACHE = ["./", "./index.html", "./manifest.json", "./qrcode.min.js", "./icon-192.png", "./icon-512.png"];
+const CACHE = "hh-v4";
+const PRECACHE = ["./", "./index.html", "./manifest.json", "./qrcode.min.js", "./fonts/readex-pro-arabic.woff2", "./fonts/readex-pro-latin.woff2", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
