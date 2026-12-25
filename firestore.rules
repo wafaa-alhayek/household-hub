@@ -1,0 +1,430 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Architecture: Household Hub (بيت العائلة)
+// ===============================================================
+//
+// All application data is partitioned under a family ID:
+//   /databases/{database}/documents/families/{familyId}/{subcollection}/{docId}
+//
+// Authentication:
+//   Client authenticates anonymously via Firebase Auth (request.auth != null).
+//   Family members collaborate using a shared family code (familyId).
+//
+// Subcollections & Documents:
+//
+// 1. meta/settings:
+//    - Document ID: 'settings'
+//    - Fields:
+//        - members: list of member maps (required, 1-30 items)
+//        - profiles: map of member profile data (required, max 30 entries)
+//        - aiKey: string (required, max 200 chars)
+//        - updatedAt: number timestamp (required, > 0)
+//
+// 2. chores/{choreId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - title: string (required, 1-200 chars)
+//        - assignee: string (required, 1-50 chars)
+//        - freq: string enum ['daily', 'weekly', 'days', 'once', 'anytime']
+//        - days: list of numbers (required, max 7 items)
+//        - log: map of date completion records (required, max 200 entries)
+//        - createdAt: number timestamp (required, immutable, > 0)
+//        - updatedAt: number timestamp (required, > 0)
+//        - remindedDates: optional map of notification dates (max 100 entries)
+//
+// 3. restock/{itemId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - name: string (required, 1-200 chars)
+//        - qty: optional string (max 50 chars)
+//        - price: optional string (max 50 chars) or number
+//        - note: optional string (max 500 chars)
+//        - status: string enum ['needed', 'bought']
+//        - addedBy: string (required, immutable, 1-50 chars)
+//        - addedAt: number timestamp (required, immutable, > 0)
+//        - boughtBy: optional string (max 50 chars) or null
+//        - boughtAt: optional number timestamp (> 0) or null
+//        - updatedAt: number timestamp (required, > 0)
+//
+// 4. complaints/{complaintId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - from: string (required, 1-50 chars)
+//        - about: string (required, 1-50 chars)
+//        - title: string (required, 1-300 chars)
+//        - description: string (required, max 2000 chars)
+//        - status: string enum ['resolved', 'open', 'closed']
+//        - createdAt: number timestamp (required, immutable, > 0)
+//        - updatedAt: number timestamp (required, > 0)
+//
+// 5. kudos/{kudosId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - memberId: string (required, immutable, 1-50 chars)
+//        - text: string (required, 1-500 chars)
+//        - date: string (required, 8-20 chars)
+//        - confirmedBy: map of member confirmations (required, max 50 entries)
+//        - createdAt: number timestamp (required, immutable, > 0)
+//        - updatedAt: number timestamp (required, > 0)
+//
+// 6. agreedRules/{ruleId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - text: string (required, 1-1000 chars)
+//        - sourceCaseId: string (required, max 64 chars)
+//        - sourceTitle: string (required, max 300 chars)
+//        - createdAt: number timestamp (required, immutable, > 0)
+//        - updatedAt: number timestamp (required, > 0)
+//
+// 7. pushSubs/{subId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - memberId: string (required, 1-50 chars)
+//        - endpoint: string (required, 10-1000 chars)
+//        - keys: map (required, max 10 entries)
+//        - createdAt: number timestamp (required, immutable, > 0)
+//        - updatedAt: number timestamp (required, > 0)
+//
+// 8. cases/{caseId}:
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - from: string (required, immutable, 1-50 chars)
+//        - about: string (required, immutable, 1-50 chars)
+//        - title: string (required, max 300 chars)
+//        - stage: string enum ['draft_a', 'ready_to_send', 'sent', 'received', 'b_ready', 'awaiting_a', 'agreed', 'closed']
+//        - neutralSummary: string (required, max 2000 chars)
+//        - suggestions: list of strings (required, max 20 items)
+//        - proposedResolution: string (required, max 2000 chars)
+//        - noteFromSender: string (required, max 1000 chars)
+//        - noteFromResponder: string (required, max 1000 chars)
+//        - updatedAt: number timestamp (required, > 0)
+//        - createdAt: optional number timestamp (> 0)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Global Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidFamilyId(familyId) {
+      return familyId is string && familyId.size() >= 3 && familyId.size() <= 64;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['members', 'profiles', 'aiKey', 'updatedAt']) &&
+             data.keys().hasOnly(['members', 'profiles', 'aiKey', 'updatedAt']) &&
+             data.members is list &&
+             data.members.size() >= 1 &&
+             data.members.size() <= 30 &&
+             data.profiles is map &&
+             data.profiles.size() <= 30 &&
+             data.aiKey is string &&
+             data.aiKey.size() <= 200 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0;
+    }
+
+    function isValidChore(data, choreId) {
+      return data.keys().hasAll(['id', 'title', 'assignee', 'freq', 'days', 'log', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'title', 'assignee', 'freq', 'days', 'log', 'createdAt', 'updatedAt', 'remindedDates', 'rotation']) &&
+             data.id is string &&
+             data.id == choreId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 200 &&
+             data.assignee is string &&
+             data.assignee.size() >= 1 &&
+             data.assignee.size() <= 50 &&
+             data.freq is string &&
+             data.freq in ['daily', 'weekly', 'days', 'once', 'anytime'] &&
+             data.days is list &&
+             data.days.size() <= 7 &&
+             data.log is map &&
+             data.log.size() <= 5000 &&
+             data.createdAt is number &&
+             data.createdAt > 0 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0 &&
+             (!('remindedDates' in data) || (data.remindedDates is map && data.remindedDates.size() <= 1000)) &&
+             (!('rotation' in data) || (data.rotation is list && data.rotation.size() <= 30));
+    }
+
+    function isValidRestock(data, itemId) {
+      return data.keys().hasAll(['id', 'name', 'status', 'addedBy', 'addedAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'name', 'qty', 'price', 'note', 'status', 'addedBy', 'addedAt', 'boughtBy', 'boughtAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == itemId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 200 &&
+             (!('qty' in data) || (data.qty is string && data.qty.size() <= 50)) &&
+             (!('price' in data) || (data.price is string && data.price.size() <= 50) || data.price is number) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+             data.status is string &&
+             data.status in ['needed', 'bought'] &&
+             data.addedBy is string &&
+             data.addedBy.size() >= 1 &&
+             data.addedBy.size() <= 50 &&
+             data.addedAt is number &&
+             data.addedAt > 0 &&
+             (!('boughtBy' in data) || data.boughtBy == null || (data.boughtBy is string && data.boughtBy.size() <= 50)) &&
+             (!('boughtAt' in data) || data.boughtAt == null || (data.boughtAt is number && data.boughtAt > 0)) &&
+             data.updatedAt is number &&
+             data.updatedAt > 0;
+    }
+
+    function isValidComplaint(data, complaintId) {
+      return data.keys().hasAll(['id', 'from', 'about', 'title', 'description', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'from', 'about', 'title', 'description', 'status', 'createdAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == complaintId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.from is string &&
+             data.from.size() >= 1 &&
+             data.from.size() <= 50 &&
+             data.about is string &&
+             data.about.size() >= 1 &&
+             data.about.size() <= 50 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 300 &&
+             data.description is string &&
+             data.description.size() <= 2000 &&
+             data.status is string &&
+             data.status in ['resolved', 'open', 'closed'] &&
+             data.createdAt is number &&
+             data.createdAt > 0 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0;
+    }
+
+    function isValidKudos(data, kudosId) {
+      return data.keys().hasAll(['id', 'memberId', 'text', 'date', 'confirmedBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'memberId', 'text', 'category', 'effortTier', 'date', 'confirmedBy', 'createdAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == kudosId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.memberId is string &&
+             data.memberId.size() >= 1 &&
+             data.memberId.size() <= 50 &&
+             data.text is string &&
+             data.text.size() >= 1 &&
+             data.text.size() <= 500 &&
+             data.date is string &&
+             data.date.size() >= 8 &&
+             data.date.size() <= 20 &&
+             data.confirmedBy is map &&
+             data.confirmedBy.size() <= 50 &&
+             data.createdAt is number &&
+             data.createdAt > 0 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0 &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 50)) &&
+             (!('effortTier' in data) || (data.effortTier is number && data.effortTier >= 1 && data.effortTier <= 3));
+    }
+
+    function isValidAgreedRule(data, ruleId) {
+      return data.keys().hasAll(['id', 'text', 'sourceCaseId', 'sourceTitle', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'text', 'sourceCaseId', 'sourceTitle', 'createdAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == ruleId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.text is string &&
+             data.text.size() >= 1 &&
+             data.text.size() <= 1000 &&
+             data.sourceCaseId is string &&
+             data.sourceCaseId.size() <= 64 &&
+             data.sourceTitle is string &&
+             data.sourceTitle.size() <= 300 &&
+             data.createdAt is number &&
+             data.createdAt > 0 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0;
+    }
+
+    function isValidPushSub(data, subId) {
+      return data.keys().hasAll(['id', 'memberId', 'endpoint', 'keys', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'memberId', 'endpoint', 'keys', 'createdAt', 'updatedAt']) &&
+             data.id is string &&
+             data.id == subId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.memberId is string &&
+             data.memberId.size() >= 1 &&
+             data.memberId.size() <= 50 &&
+             data.endpoint is string &&
+             data.endpoint.size() >= 10 &&
+             data.endpoint.size() <= 1000 &&
+             data.keys is map &&
+             data.keys.size() >= 1 &&
+             data.keys.size() <= 10 &&
+             data.createdAt is number &&
+             data.createdAt > 0 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0;
+    }
+
+    function isValidCase(data, caseId) {
+      return data.keys().hasAll(['id', 'from', 'about', 'title', 'stage', 'neutralSummary', 'suggestions', 'proposedResolution', 'noteFromSender', 'noteFromResponder', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'from', 'about', 'title', 'stage', 'neutralSummary', 'suggestions', 'proposedResolution', 'noteFromSender', 'noteFromResponder', 'updatedAt', 'createdAt', 'tag', 'choreId', 'choreTitle', 'takeaway', 'sentAt', 'openedAt', 'round', 'rounds', 'notified']) &&
+             data.id is string &&
+             data.id == caseId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.from is string &&
+             data.from.size() >= 1 &&
+             data.from.size() <= 50 &&
+             data.about is string &&
+             data.about.size() >= 1 &&
+             data.about.size() <= 50 &&
+             data.title is string &&
+             data.title.size() <= 300 &&
+             data.stage is string &&
+             data.stage in ['draft_a', 'ready_to_send', 'sent', 'received', 'b_ready', 'awaiting_a', 'agreed', 'closed'] &&
+             data.neutralSummary is string &&
+             data.neutralSummary.size() <= 2000 &&
+             data.suggestions is list &&
+             data.suggestions.size() <= 20 &&
+             data.proposedResolution is string &&
+             data.proposedResolution.size() <= 2000 &&
+             data.noteFromSender is string &&
+             data.noteFromSender.size() <= 1000 &&
+             data.noteFromResponder is string &&
+             data.noteFromResponder.size() <= 1000 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0 &&
+             (!('createdAt' in data) || (data.createdAt is number && data.createdAt > 0)) &&
+             (!('tag' in data) || (data.tag is string && data.tag.size() <= 100)) &&
+             (!('choreId' in data) || (data.choreId is string && data.choreId.size() <= 64)) &&
+             (!('choreTitle' in data) || (data.choreTitle is string && data.choreTitle.size() <= 200)) &&
+             (!('takeaway' in data) || (data.takeaway is string && data.takeaway.size() <= 200)) &&
+             (!('sentAt' in data) || (data.sentAt is number)) &&
+             (!('openedAt' in data) || (data.openedAt is number)) &&
+             (!('round' in data) || (data.round is number && data.round >= 1 && data.round <= 3)) &&
+             (!('rounds' in data) || (data.rounds is list && data.rounds.size() <= 3)) &&
+             (!('notified' in data) || (data.notified is map));
+    }
+
+    // ===============================================================
+    // Family Data Partition
+    // ===============================================================
+
+    match /families/{familyId} {
+      allow read, write: if false;
+
+      // 1. Family Settings & Member Profiles
+      match /meta/settings {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidSettings(request.resource.data);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidSettings(request.resource.data);
+        allow delete: if false;
+      }
+
+      // 2. Chores Collection
+      match /chores/{choreId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidChore(request.resource.data, choreId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidChore(request.resource.data, choreId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 3. Shopping / Restock List
+      match /restock/{itemId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidRestock(request.resource.data, itemId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidRestock(request.resource.data, itemId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.addedAt == resource.data.addedAt &&
+                         request.resource.data.addedBy == resource.data.addedBy;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 4. Resolved Public Complaints Records
+      match /complaints/{complaintId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidComplaint(request.resource.data, complaintId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidComplaint(request.resource.data, complaintId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 5. Kudos / Appreciation Logs
+      match /kudos/{kudosId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidKudos(request.resource.data, kudosId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidKudos(request.resource.data, kudosId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.memberId == resource.data.memberId;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 6. Standing House Rules
+      match /agreedRules/{ruleId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidAgreedRule(request.resource.data, ruleId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidAgreedRule(request.resource.data, ruleId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 7. Web Push Subscriptions
+      match /pushSubs/{subId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidPushSub(request.resource.data, subId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidPushSub(request.resource.data, subId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 8. Dispute Mediation Cases
+      match /cases/{caseId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidCase(request.resource.data, caseId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidCase(request.resource.data, caseId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.from == resource.data.from &&
+                         request.resource.data.about == resource.data.about;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+    }
+  }
+}

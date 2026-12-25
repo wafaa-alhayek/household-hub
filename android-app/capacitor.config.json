@@ -1,0 +1,6 @@
+{
+  "appId": "family.baytalaila.app",
+  "appName": "بيت العائلة",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

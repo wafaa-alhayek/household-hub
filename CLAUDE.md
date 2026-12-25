@@ -50,7 +50,7 @@ Free plan = 300 credits/month, hard cap; at 0 the site pauses. **Each production
 - `agreedRules/{id}` (standing house rules promoted from a resolved case, الشكاوى tab): `{id,text,sourceCaseId,sourceTitle,createdAt,updatedAt}`. Also fed into `buildJudgmentContext()` so the mediator is aware of prior agreements.
 - `pushSubs/{id}` (Web Push subscriptions, one per phone that enabled notifications): `{id,memberId,endpoint,keys,createdAt,updatedAt}`. Consumed server-side only, by `check-reminders.mjs`; not part of the manual (no-cloud) export/import code.
 - Merge rule everywhere: `mergeArrayById` = last-write-wins by `updatedAt`.
-- Per-phone localStorage only (never synced): `hh_fontsize_v1` (UI text size), `hh_lastseen_v1` (the "since you last looked" mark), `hh_choretalks_v1` (private chore conversations — never synced), `hh_chorenudge_v1` (nudge snoozes).
+- Per-phone localStorage only (never synced): `hh_fontsize_v1` (UI text size), `hh_lastseen_v1` (the "since you last looked" mark), `hh_choretalks_v1` (private chore conversations — never synced), `hh_chorenudge_v1` (nudge snoozes), `hh_masroufi_sent_v1` (purchases already handed to Masroufi).
 
 ## Chore ↔ complaint bridge
 A missed chore can start a mediation case, in two directions. Both are gated on the **log**, never on someone's impression.
@@ -59,6 +59,23 @@ A missed chore can start a mediation case, in two directions. Both are gated on 
 - **The person themselves** (`NUDGE_MIN_MISSES=3` misses in `NUDGE_WINDOW=14` days): a card on ☀️ اليوم offers a **private** talk, `openChoreTalkModal()`. The thread lives in `hh_choretalks_v1`, localStorage only, exactly like `threadA` — hard constraint 1 applies. The AI is told not to blame, not to assume laziness, and not to diagnose; it asks what got in the way and helps pick a practical way out. Nothing reaches anyone else unless the person taps "اقترح تعديل على العائلة", which creates a `ready_to_send` case (never `sent`) whose `threadA` *is* that private talk. "مو الحين" snoozes for `NUDGE_SNOOZE_DAYS`, stored in `hh_chorenudge_v1`.
 - **Another member** (`startChoreCase()`): a "🕊️ تكلم عنها بهدوء" button appears on 🧹 المهام, but only on someone else's chore that already shows ≥3 misses. Pre-fills a case linked to that chore.
 - **Why private-first**: an automatic "you missed your tasks, explain yourself" is exactly the shaming the Owner's intent rules out, and it would decide something about a person without their agreement. The nudge is therefore visible only to the person it concerns, and the consent-to-send gate is the same one the complaint flow already uses. Never make this broadcast without being asked to.
+
+## Handing purchases to Masroufi
+On Android, 🛒 التسوق offers "سجّل مشترياتي في مصروفي" under the bought items. It opens the Masroufi app **on the same phone** through a link, `masroufi://add?amount=…&note=…&category=groceries&on=YYYY-MM-DD`, which fills in its new-expense screen; the person saves it there.
+- One link is one shopping trip, so one expense. Only purchases *this* member marked as bought in the last 7 days are offered: money is each person's own, so nobody is shown what others spent.
+- The total is added up only when every chosen item has a price. Otherwise the person types it, because a partial sum looks right and is wrong.
+- Items count as handed over only once this page goes to the background, i.e. Masroufi really opened. The app cannot know whether the expense was then saved, so handed-over items stay in the list, unticked. That mark is per-phone and never synced.
+- No shared login and no server between the two apps, on purpose.
+
+## Android app (`android-app/`)
+A Capacitor wrapper that packs this same `index.html` into an APK installed directly on the family's phones. The website still has no build step; only the wrapper does.
+- **Web files are copied, never edited there.** `npm run sync` runs `prepare-www.mjs`, which copies the page into `www/` (git-ignored) with local copies of the Firebase modules and jsQR, then updates the Android project. Edit `index.html` at the root, then sync.
+- `IN_APP` in `index.html` marks the differences inside the app: AI calls go to the full Netlify address through `CapacitorHttp` (`httpFetch`), the mic button is hidden, and the service worker is not registered.
+- **Reminders are local notifications**, scheduled on the phone for 17:00 over the next 7 days (`buildReminders()`/`syncReminders()`). They work offline. New mediation messages do **not** alert the app while it is closed: Web Push only reaches the browser version.
+- **Signing**: `keystore.properties` and the `.jks` key stay on the owner's computer, never in the repo. An update installs over the old app only when signed with the same key; without it the app must be uninstalled first, which erases the private chats stored on that phone.
+- Needs Java 21 and the Android 37 SDK.
+
+`firestore.rules` holds the proposed database rules. It is **not** deployed by Netlify; publishing it is a separate step in the Firebase console.
 
 ## UI conventions added after round 2
 - **Undo, not confirm.** There are no `confirm()` dialogs left. A delete applies immediately — locally *and* in the cloud — and `deleteWithUndo()` offers "↩️ تراجع" in a toast that restores it (re-pushing to Firestore). Deliberately not a deferred delete: applying it for real means closing the app mid-undo can't resurrect the item. Confirm dialogs were dropped because a non-technical user learns to dismiss them reflexively, so they add friction without protecting anything.
