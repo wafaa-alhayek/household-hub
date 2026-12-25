@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">بيت العائلة</string>
+    <string name="title_activity_main">بيت العائلة</string>
+    <string name="package_name">family.baytalaila.app</string>
+    <string name="custom_url_scheme">family.baytalaila.app</string>
+</resources>

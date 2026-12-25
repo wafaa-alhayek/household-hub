@@ -1,0 +1,17 @@
+{
+  "name": "household-hub-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android wrapper for index.html. The web app itself still has no build step.",
+  "scripts": {
+    "www": "node prepare-www.mjs",
+    "sync": "node prepare-www.mjs && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/cli": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/local-notifications": "9.0.1",
+    "jsqr": "1.4.0"
+  }
+}
