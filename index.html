@@ -156,7 +156,7 @@ const LS_STATE="hh_state_ar_v2", LS_ME="hh_me_ar_v1", LS_KEY="hh_api_key_v1", LS
       LS_PERSONA="hh_persona_v1", LS_BOOKRULES="hh_bookrules_v1", LS_BOOKMETA="hh_bookmeta_v1",
       LS_FAMILY="hh_family_code_v1", LS_USE_QURAN_FW="hh_use_quranfw_v1",
       LS_FONTSIZE="hh_fontsize_v1", LS_LASTSEEN="hh_lastseen_v1",
-      LS_CHORETALKS="hh_choretalks_v1", LS_NUDGESNOOZE="hh_chorenudge_v1";
+      LS_CHORETALKS="hh_choretalks_v1", LS_NUDGESNOOZE="hh_chorenudge_v1", LS_MASROUFI="hh_masroufi_sent_v1";
 const NUDGE_WINDOW=14, NUDGE_MIN_MISSES=3, NUDGE_SNOOZE_DAYS=14;
 const FS_MIN=17, FS_MAX=28, FS_DEFAULT=19;
 const MEMBER_COLORS=["#c1673b","#4a7fb5","#5a8f5f"];
@@ -785,7 +785,7 @@ function renderRestock(){
       ${proxyAvailable!==false?`<button class="btn secondary" id="scanReceiptBtn" style="margin-top:10px;">📷 امسح الفاتورة</button><input type="file" id="receiptFile" accept="image/*" capture="environment" style="display:none;"><p class="footer-note" style="margin-top:6px;">صوّر الفاتورة وتنضاف الأغراض تلقائياً كمشتريات — راجعها قبل التأكيد.</p>`:""}</div>
     <div class="card"><div class="row" style="justify-content:space-between;"><strong>ناقص (${ar(needed.length)})</strong>${total?`<span class="chip">المجموع التقريبي: ${ar(total.toFixed(2))}</span>`:""}</div>
       ${needed.length===0?`<p class="sub">القائمة فاضية 👍</p>`:needed.map(r=>`<div class="item"><div class="title-line"><div><strong>${esc(r.name)}</strong>${line(r)?`<div class="meta">${line(r)}</div>`:""}<div class="meta">أضافه ${esc(memberName(r.addedBy))}</div></div><button class="iconbtn" data-del-restock="${r.id}">✕</button></div><button class="btn small" style="margin-top:8px;" data-toggle-restock="${r.id}">اشتريته ✅</button></div>`).join("")}</div>
-    ${bought.length?`<div class="card"><strong>اشتريناه أخيراً</strong>${bought.map(r=>`<div class="item"><div class="title-line"><div><strong>${esc(r.name)}</strong><div class="meta">اشتراه ${esc(memberName(r.boughtBy))}</div></div><button class="btn small secondary" data-toggle-restock="${r.id}">تراجع</button></div></div>`).join("")}</div>`:""}`;
+    ${bought.length?`<div class="card"><strong>اشتريناه أخيراً</strong>${bought.map(r=>`<div class="item"><div class="title-line"><div><strong>${esc(r.name)}</strong><div class="meta">اشتراه ${esc(memberName(r.boughtBy))}</div></div><button class="btn small secondary" data-toggle-restock="${r.id}">تراجع</button></div></div>`).join("")}${onAndroid()&&myPurchases().length?`<button class="btn secondary" id="masroufiBtn" style="margin-top:12px;">💰 سجّل مشترياتي في مصروفي</button>`:""}</div>`:""}`;
 }
 
 function stageLabel(s){ return {draft_a:"مسودة — لسا ما أرسلتها",ready_to_send:"جاهزة للإرسال",sent:"بانتظار الرد",received:"وصلتك، جاوب عليها",b_ready:"ردك جاهز",awaiting_a:"بانتظار موافقتك",agreed:"تم الاتفاق ✅",closed:"مغلقة"}[s]||s; }
@@ -1182,6 +1182,62 @@ function openReceiptModal(file){
   }
 }
 
+// ================= MASROUFI (expenses app on the same phone) =================
+// A bought shopping trip can be handed to «مصروفي» as one expense. The link only
+// fills in its "new expense" screen; the person saves it there. Nothing about
+// money is written to Firestore: which purchases were already handed over is
+// remembered on this phone only (LS_MASROUFI). Only what *I* bought is offered.
+const MASROUFI_DAYS=7;
+const onAndroid=()=>/Android/i.test(navigator.userAgent);
+const boughtKey=r=>`${r.id}:${r.boughtAt||0}`; // bought again later = a new purchase
+const priceNum=v=>{ const n=parseFloat(String(v==null?"":v).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g,".").replace(/[,٬](?=\d{3}(\D|$))/g,"").replace(/,/g,".")); return n>0?n:0; }; // 1,240 is a thousand; 12,5 is a decimal
+const localDay=ts=>{ const d=new Date(ts); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+function masroufiSent(){ return loadJSON(LS_MASROUFI,[]); }
+function myPurchases(){ const since=Date.now()-MASROUFI_DAYS*864e5; return state.restock.filter(r=>r.status==="bought"&&r.boughtBy===meId&&(r.boughtAt||0)>=since).sort((a,b)=>b.boughtAt-a.boughtAt); }
+function masroufiLink(items,total){
+  let note="مشتريات البيت: "+items.map(r=>r.name).join("، "); if(note.length>150) note=note.slice(0,149)+"…";
+  const on=localDay(Math.max(...items.map(r=>r.boughtAt)));
+  return "masroufi://add?"+[["amount",String(+total.toFixed(2))],["note",note],["category","groceries"],["on",on]].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join("&");
+}
+function openMasroufiModal(){
+  const sent=new Set(masroufiSent()), items=myPurchases();
+  const picked=new Set(items.filter(r=>!sent.has(boughtKey(r))).map(r=>r.id));
+  const modal=document.createElement("div"); modal.className="modal-bg";
+  modal.innerHTML=`<div class="card modal"><h2>💰 سجّل المشتريات في مصروفي</h2>
+    <p class="sub">اختر الأغراض اللي دفعت ثمنها، وتأكد من المجموع.</p>
+    ${items.map(r=>`<label class="row" style="gap:10px;min-height:44px;cursor:pointer;"><input type="checkbox" class="msPick" value="${esc(r.id)}" ${picked.has(r.id)?"checked":""} style="width:24px;height:24px;flex:none;"><span style="flex:1;">${esc(r.name)}${sent.has(boughtKey(r))?` <span class="meta">(أرسلتها قبل)</span>`:""}</span><span>${priceNum(r.price)?ar(priceNum(r.price)):""}</span></label>`).join("")}
+    <label class="f" for="msTotal" style="margin-top:12px;">كم دفعت بالمجموع؟ (شيكل)</label><input type="text" id="msTotal" inputmode="decimal">
+    <p class="footer-note" id="msHint" style="margin-top:6px;"></p>
+    <button class="btn" id="msGo" style="margin-top:12px;">افتح مصروفي</button>
+    <button class="btn secondary" id="msClose" style="margin-top:10px;">إلغاء</button></div>`;
+  document.body.appendChild(modal);
+  modal.onclick=(e)=>{ if(e.target===modal) modal.remove(); };
+  const total=modal.querySelector("#msTotal"); let typed=false;
+  const chosen=()=>items.filter(r=>picked.has(r.id));
+  // Add the prices up only when every chosen item has one: a partial sum looks right and is wrong.
+  const fill=()=>{ const c=chosen(), missing=c.filter(r=>!priceNum(r.price)).length;
+    if(!typed) total.value=c.length&&!missing?String(+c.reduce((a,r)=>a+priceNum(r.price),0).toFixed(2)):"";
+    modal.querySelector("#msHint").textContent=c.length&&missing?"فيه أغراض بدون سعر، اكتب المجموع بنفسك.":""; };
+  total.oninput=()=>{ typed=!!total.value.trim(); };
+  modal.querySelectorAll(".msPick").forEach(b=>b.onchange=()=>{ b.checked?picked.add(b.value):picked.delete(b.value); fill(); });
+  modal.querySelector("#msClose").onclick=()=>modal.remove();
+  modal.querySelector("#msGo").onclick=()=>{ const c=chosen(), sum=priceNum(total.value);
+    if(!c.length) return toast("اختر غرض واحد على الأقل."); if(!sum) return toast("اكتب المجموع أول.");
+    modal.remove(); handToMasroufi(c,sum); };
+  fill();
+}
+function handToMasroufi(items,sum){
+  // This page goes to the background when Masroufi opens. If it never does, the
+  // app is probably not installed: say so, and don't mark anything as sent.
+  let opened=false;
+  const onHide=()=>{ if(document.visibilityState!=="hidden"||opened) return; opened=true;
+    saveJSON(LS_MASROUFI,[...new Set([...masroufiSent(),...items.map(boughtKey)])].slice(-300)); render(); };
+  document.addEventListener("visibilitychange",onHide);
+  setTimeout(()=>{ if(!opened) toast("⚠️ ما انفتح مصروفي. تأكد إنه مركّب على هذا الجوال."); },3500);
+  setTimeout(()=>document.removeEventListener("visibilitychange",onHide),15000);
+  location.href=masroufiLink(items,sum);
+}
+
 // ================= BIND =================
 let pendingFreq="daily", pendingDays=[], pendingRotation=[];
 function bindView(){
@@ -1226,6 +1282,7 @@ function bindView(){
       const parts=raw.split(/\s*(?:,|،)\s*|\s+و\s+/).map(x=>x.trim()).filter(Boolean);
       if(parts.length>1){ parts.forEach(x=>addRestock(x,"","",note)); toast(`تمت إضافة ${ar(parts.length)} أغراض`); }
       else addRestock(parts[0],qty,price,note); };
+    const mb=$("masroufiBtn"); if(mb) mb.onclick=openMasroufiModal;
     const sr=$("scanReceiptBtn"); if(sr) sr.onclick=()=>$("receiptFile").click();
     const rf=$("receiptFile"); if(rf) rf.onchange=()=>{ const f=rf.files&&rf.files[0]; rf.value=""; if(f) openReceiptModal(f); };
   }
