@@ -182,6 +182,8 @@
   #toast button{min-height:44px; padding:0 16px; border-radius:999px; border:1.5px solid currentColor; background:none; color:inherit; font-size:1.0625rem; font-weight:600; flex-shrink:0;}
 
   /* voice */
+  .say-field{position:relative; flex:1; min-width:0;} .say-field input{width:100%;} .say-field input:not(:last-child){padding-inline-end:54px;}
+  .say-field button{position:absolute; inset-inline-end:4px; top:50%; transform:translateY(-50%); width:48px; height:48px; border:0; border-radius:14px; background:none; color:var(--accent); display:grid; place-items:center; padding:0;}
   .listen{width:132px; height:132px; align-self:center; border-radius:50%; background:var(--accent-soft); display:grid; place-items:center;}
   .listen .mic-btn{width:84px; height:84px;} .listen .mic-btn .ic{width:38px; height:38px;}
   .listen.live{animation:pulse 1.6s ease-in-out infinite;} @keyframes pulse{50%{box-shadow:0 0 0 12px var(--accent-soft);}}
@@ -525,11 +527,11 @@ function parseOmniCaptureLocal(rawText){
     });
     // 3. Check restock needed ("ناقصنا...", "خلص...", "بدنا...")
     if(/ناقص|خلص|قرب يخلص|بدنا نجيب|بدنا نشتري|نحتاج|هاتوا|جيبوا|^بدنا\s/.test(clean)){
-      const itemPart = cl.replace(/^(يا جماعة|ترى|كمان|و)?\s*(ناقصنا|ناقص|خلصوا|خلصت|خلص|قرب يخلص|بدنا نجيب|بدنا نشتري|بدنا|نحتاج|هاتوا|جيبوا)\s*/i,"").trim();
-      itemPart.split(/\s+و(?=[أ-يa-zA-Z0-9])/g).forEach(piece => {
+      const itemPart = cl.replace(/^(يا جماعة|ترى|كمان|و)?\s*(ناقصنا|ناقص|خلصوا|خلصنا|خلصت|خلص|قرب يخلص|بدنا نجيب|بدنا نشتري|بدنا|نحتاج|هاتوا|جيبوا)\s*/i,"").trim();
+      itemPart.split(/\s+و(?!رق|رد|سادة|صلة|جبة|قية)(?=[أ-يa-zA-Z0-9])/g).forEach(piece => {
         const p = piece.replace(/(خلصوا|خلصت|خلص|ناقص)$/,"").trim();
         if(!p) return;
-        const qMatch = p.match(/(\d+\s*(?:كيلو|لتر|علب|علبة|ربطة|بكيت|كرتون|حبة)?)/);
+        const qMatch = p.match(/([\d٠-٩]+\s*(?:كيلو|لتر|علب|علبة|ربطة|بكيت|كرتون|حبة)?)/);
         const name = p.replace(qMatch?qMatch[0]:"","").trim() || p;
         if(name.length>=2) out.restockAdd.push({name, qty:qMatch?qMatch[1].trim():"", price:"", note:""});
       });
@@ -1261,7 +1263,7 @@ function renderRestock(){
     <button class="grow" style="background:none;border:0;padding:6px 0;text-align:start;" data-item="${r.id}"><span class="t-strong">${esc(r.name)}${r.qty?` <span class="dim" style="font-weight:400;">${/^[\d٠-٩]+$/.test(r.qty)?"× ":""}${ar(esc(r.qty))}</span>`:""}</span>
     <span class="meta">${on?"شراء":"إضافة"} ${esc(memberName(on?r.boughtBy:r.addedBy))}${priceNum(r.price)?` · ${money(priceNum(r.price))}`:""}${r.note?` · ${esc(r.note)}`:""}</span></button></div>`;
   return `${head("التسوق","شو ناقص بالبيت.")}
-    <div style="display:flex;gap:10px;"><input type="text" id="rName" placeholder="حليب، خبز…" aria-label="إضافة غرض" enterkeyhint="done" style="flex:1;min-width:0;"><button class="icon-btn sq" id="addRestockBtn" aria-label="إضافة للقائمة" style="background:var(--accent);color:var(--accent-ink);">${svg("plus")}</button><button class="icon-btn sq" id="receiptBtn" aria-label="فاتورة">${svg("camera")}</button></div>
+    <div style="display:flex;gap:10px;"><div class="say-field"><input type="text" id="rName" placeholder="حليب، خبز…" aria-label="إضافة غرض" enterkeyhint="done">${canSpeak()?`<button id="shopMicBtn" aria-label="إضافة بالصوت">${svg("mic")}</button>`:""}</div><button class="icon-btn sq" id="addRestockBtn" aria-label="إضافة للقائمة" style="background:var(--accent);color:var(--accent-ink);">${svg("plus")}</button><button class="icon-btn sq" id="receiptBtn" aria-label="فاتورة">${svg("camera")}</button></div>
     <input type="file" id="receiptFile" accept="image/*" capture="environment" style="display:none;">
     <section class="section"><div class="section-head"><h3>ناقص</h3><span class="meta">${needed.length?itemsAr(needed.length):""}${nt.sum?` · حوالي ${money(nt.sum)}`:""}</span></div>
       ${needed.length?`<div class="list">${needed.map(r=>row(r,false)).join("")}</div>`:`<div class="card"><p class="sub">ما في إشي ناقص.</p></div>`}</section>
@@ -1303,28 +1305,34 @@ function renderComplaints(){
 // always passes through «هيك فهمت», so nothing is saved before it is checked.
 const webSpeech=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
 const canSpeak=()=>IN_APP||!!webSpeech();
-function openAddSheet(text){
-  const el=openSheet(`<div><h2>إضافة</h2><p class="meta" style="margin-top:4px;">جملة وحدة بتكفي: شو ناقص، وشو خلص.</p></div>
-    <textarea id="omniInput" aria-label="إضافة" placeholder="مثلًا: خلص الحليب والخبز، وجليت الصحون، وصلّحت لمبة الممر"></textarea>
+// On the shopping tab a bare list («حليب وخبز») means missing items. Anything
+// the parser already recognises (bought, finished, done) keeps its own meaning.
+function shopWords(raw){ return raw.split(/[،,.\n]+/).map(c=>c.trim().replace(/^(?:(?:و?بدي|و?بدنا|و?لازم|و?محتاجين|نجيب|نشتري|أجيب|اجيب|أشتري|اشتري)\s+)+/,"")).filter(Boolean)
+  .map(c=>{ const p=parseOmniCaptureLocal(c); return p.restockAdd.length||p.restockBought.length||p.choreDone.length||p.kudosAdd.length?c:"ناقصنا "+c; }).join("، "); }
+const sayHint=(shop)=>shop?"الأغراض الناقصة ورا بعض، مثل: حليب وخبز وبيض.":"جملة وحدة بتكفي: شو ناقص، وشو خلص.";
+function openAddSheet(text,shop){
+  const el=openSheet(`<div><h2>${shop?"إضافة للتسوق":"إضافة"}</h2><p class="meta" style="margin-top:4px;">${sayHint(shop)}</p></div>
+    <textarea id="omniInput" aria-label="إضافة" placeholder="${shop?"مثلًا: حليب، خبز، ٢ كيلو رز":"مثلًا: خلص الحليب والخبز، وجليت الصحون، وصلّحت لمبة الممر"}"></textarea>
     <div class="actions"><button class="btn lg" id="omniParseBtn">متابعة</button>${canSpeak()?`<button class="btn quiet" id="omniMicBtn">${svg("mic")}حكي بدل الكتابة</button>`:""}</div>`);
   const inp=el.querySelector("#omniInput"); inp.value=text||""; inp.focus();
-  el.querySelector("#omniParseBtn").onclick=(e)=>{ const raw=inp.value.trim(); if(!raw) return toast("لسّا ما في إشي مكتوب."); busy(e.currentTarget,()=>understand(raw,el)); };
-  const mic=el.querySelector("#omniMicBtn"); if(mic) mic.onclick=()=>{ const had=inp.value.trim(); el.close(); openVoice(had); };
+  el.querySelector("#omniParseBtn").onclick=(e)=>{ const raw=inp.value.trim(); if(!raw) return toast("لسّا ما في إشي مكتوب."); busy(e.currentTarget,()=>understand(raw,el,shop)); };
+  const mic=el.querySelector("#omniMicBtn"); if(mic) mic.onclick=()=>{ const had=inp.value.trim(); el.close(); openVoice(had,shop); };
 }
-async function openVoice(before){
+async function openVoice(before,shop){
+  const type=()=>{ if(before||!shop) openAddSheet(before,shop); };   // the shopping tab already has its own box to type in
   const join=(t)=>[before,t].filter(Boolean).join("، ");
   if(IN_APP){   // the Android app has no Web Speech: use the phone's own speech window
     const sp=(m,o)=>window.Capacitor.nativePromise("SpeechRecognition",m,o||{});
     try{
-      if(!(await sp("available")).available){ toast("هالجوال ما فيه خدمة تحويل الحكي لكتابة."); return openAddSheet(before); }
-      if((await sp("requestPermissions")).speechRecognition!=="granted"){ toast("المايك مش مسموح للتطبيق. بيتفعّل من إعدادات الجوال."); return openAddSheet(before); }
+      if(!(await sp("available")).available){ toast("هالجوال ما فيه خدمة تحويل الحكي لكتابة."); return type(); }
+      if((await sp("requestPermissions")).speechRecognition!=="granted"){ toast("المايك مش مسموح للتطبيق. بيتفعّل من إعدادات الجوال."); return type(); }
       const r=await sp("start",{language:"ar-PS",maxResults:1,popup:true,prompt:"احكي، وأنا بسمع"});
-      openAddSheet(join((r.matches||[])[0]||""));
-    }catch(e){ if(String(e&&e.message)!=="0") toast("ما انسمع إشي. ممكن المحاولة مرة تانية أو الكتابة."); openAddSheet(before); }   // "0" = closed by the person
+      openAddSheet(join((r.matches||[])[0]||""),shop);
+    }catch(e){ if(String(e&&e.message)!=="0") toast("ما انسمع إشي. ممكن المحاولة مرة تانية أو الكتابة."); type(); }   // "0" = closed by the person
     return;
   }
   let text="", rec=null, failed="";
-  const el=openSheet(`<div class="center"><h2>احكي، وأنا بسمع</h2><p class="meta" style="margin-top:4px;">جملة وحدة بتكفي: شو ناقص، وشو خلص.</p></div>
+  const el=openSheet(`<div class="center"><h2>احكي، وأنا بسمع</h2><p class="meta" style="margin-top:4px;">${sayHint(shop)}</p></div>
     <button class="listen live" id="vMic" style="border:0;" aria-label="المايك"><span class="mic-btn">${svg("mic")}</span></button><p class="t-row center" id="vText" aria-live="polite" style="min-height:2.7em;"></p>
     <div class="actions"><button class="btn lg" id="vDone">خلصت حكي</button><button class="btn quiet" id="vType">كتابة بدل الصوت</button></div>`,()=>{ try{ rec&&rec.abort(); }catch(e){} });
   const out=el.querySelector("#vText"), mic=el.querySelector("#vMic");
@@ -1335,15 +1343,15 @@ async function openVoice(before){
       out.textContent=failed==="not-allowed"?"المايك مش مسموح. بيتفعّل من إعدادات المتصفح.":failed==="network"?"الصوت بدّه نت، وما في نت هلأ. الكتابة شغّالة.":"ما انسمع إشي. بكبسة على المايك بنجرّب مرة تانية."; };
     mic.classList.add("live"); out.textContent=join(text); rec.start(); };
   mic.onclick=()=>{ if(!rec) listen(); };
-  el.querySelector("#vType").onclick=()=>{ el.close(); openAddSheet(join(text)); };
-  el.querySelector("#vDone").onclick=(e)=>{ const raw=join(text); if(!raw) return toast("لسّا ما انسمع إشي."); busy(e.currentTarget,()=>understand(raw,el)); };
+  el.querySelector("#vType").onclick=()=>{ el.close(); openAddSheet(join(text),shop); };
+  el.querySelector("#vDone").onclick=(e)=>{ const raw=join(text); if(!raw) return toast("لسّا ما انسمع إشي."); busy(e.currentTarget,()=>understand(raw,el,shop)); };
   listen();
 }
 const sameThing=(a,b)=>{ a=stripTashkeel(a); b=stripTashkeel(b); return a.includes(b)||b.includes(a); };
-async function understand(raw,layer){
-  const res=await callAI("حلل رسالة المستخدم اليومية (إدخال شامل) وحوّلها إلى إجراءات منظمة للتطبيق بصيغة JSON فقط:\n{\"restockAdd\":[{\"name\":\"...\",\"qty\":\"...\",\"note\":\"...\"}],\"restockBought\":[\"...\"],\"choreDone\":[\"...\"],\"choreSwap\":[],\"kudosAdd\":[{\"text\":\"...\",\"category\":\"...\",\"effortTier\":2}]}", [{role:"user",content:raw}], {jsonMode:true});
+async function understand(raw,layer,shop){
+  const res=shop?{ok:false}:await callAI("حلل رسالة المستخدم اليومية (إدخال شامل) وحوّلها إلى إجراءات منظمة للتطبيق بصيغة JSON فقط:\n{\"restockAdd\":[{\"name\":\"...\",\"qty\":\"...\",\"note\":\"...\"}],\"restockBought\":[\"...\"],\"choreDone\":[\"...\"],\"choreSwap\":[],\"kudosAdd\":[{\"text\":\"...\",\"category\":\"...\",\"effortTier\":2}]}", [{role:"user",content:raw}], {jsonMode:true});
   if(!layer.isConnected) return;   // closed while waiting
-  const local=parseOmniCaptureLocal(raw); let p=normalizeOmni(local), by="phone";
+  const local=parseOmniCaptureLocal(shop?shopWords(raw):raw); let p=normalizeOmni(local), by="phone";
   if(res.ok){ try{ const j=normalizeOmni(JSON.parse(res.text.match(/\{[\s\S]*\}/)[0])); if(j.restockAdd.length||j.restockBought.length||j.choreDone.length||j.kudosAdd.length){ p=j; by=res.source||"net"; } }catch(e){} }
   const rows=[];
   p.restockAdd.forEach(r=>rows.push({ic:"shop",t:r.name+(r.qty?` · ${ar(r.qty)}`:""),m:"ناقص · بينضاف للتسوق",run:()=>addRestock(r.name,r.qty,r.price,r.note)}));
@@ -1356,13 +1364,13 @@ async function understand(raw,layer){
   if(!rows.length&&local.choreSwap&&local.choreSwap.choreId) return openChoreTalkModal(local.choreSwap.choreId,raw);
   if(!rows.length){ const k=analyzeKudosLocal(raw); rows.push({ic:"heart",t:raw,m:`إشي عملته · ${effortLabel(k)}`,run:()=>addKudos(raw,k.category,k.effortTier)}); }
   const el=openPage();
-  const draw=()=>{ if(!rows.length){ el.close(); return openAddSheet(raw); }
+  const draw=()=>{ if(!rows.length){ el.close(); return openAddSheet(raw,shop); }
     el.innerHTML=pageHTML("هيك فهمت",0,`<div class="card" style="background:var(--chip);gap:4px;padding:14px 18px;"><span class="label dim">اللي انقال</span><span>«${esc(raw)}»</span></div>
       <div class="list">${rows.map((r,i)=>`<div class="row" style="padding-inline-end:8px;"><span class="kind">${svg(r.ic)}</span><span class="grow"><span class="t-strong">${esc(r.t)}</span><span class="meta">${r.m}</span></span><button class="icon-btn bare" data-i="${i}" aria-label="إزالة ${esc(r.t)}">${svg("x")}</button></div>`).join("")}</div>
       <div class="inline accent" style="justify-content:center;">${svg({phone:"zap",wllama:"chip",lan_hub:"wifi"}[by]||"cloud")}<span class="meta">${{phone:"فهمها الجوال لحاله، بدون نت",wllama:"فهمها المساعد على هالجوال",lan_hub:"فهمها مضيف العيلة"}[by]||"فهمها المساعد عبر النت"}</span></div>`,
       `<button class="btn lg" id="omGo">${rows.length===1?"تنفيذ":`تنفيذ الكل (${ar(rows.length)})`}</button><button class="btn secondary" id="omEdit">تعديل الكلام</button>`);
     el.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ rows.splice(+b.dataset.i,1); draw(); });
-    el.querySelector("#omEdit").onclick=()=>{ el.close(); openAddSheet(raw); };
+    el.querySelector("#omEdit").onclick=()=>{ el.close(); openAddSheet(raw,shop); };
     el.querySelector("#omGo").onclick=()=>{ el.close(); rows.forEach(r=>r.run()); render(); toast("تمام، كله انضاف."); }; };
   draw();
 }
@@ -1864,6 +1872,7 @@ function bindView(){
     const add=()=>{ const raw=$("rName").value.trim(); if(!raw) return toast("اسم الغرض ناقص.");
       const parts=raw.split(/\s*(?:,|،)\s*|\s+و\s+/).map(x=>x.trim()).filter(Boolean); parts.forEach(x=>addRestock(x)); if(parts.length>1) toast(`انضاف ${itemsAr(parts.length)}`); };
     $("addRestockBtn").onclick=add; $("rName").onkeydown=(e)=>{ if(e.key==="Enter"&&!e.isComposing) add(); };
+    { const m=$("shopMicBtn"); if(m) m.onclick=()=>{ const had=$("rName").value.trim(); $("rName").value=""; openVoice(had,true); }; }
     $("receiptBtn").onclick=openReceiptSheet;
     const mb=$("masroufiBtn"); if(mb) mb.onclick=openMasroufiModal;
     const rf=$("receiptFile"); rf.onchange=()=>{ const f=rf.files&&rf.files[0]; rf.value=""; if(f) openReceiptModal(f); };
