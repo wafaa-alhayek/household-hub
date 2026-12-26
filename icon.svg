@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The master artwork: a house with three equal arched windows, one for each of the three people. The PNGs and ic_house.xml are drawn from this. -->
+  <rect width="512" height="512" fill="#3E6A3A"/>
+  <path fill="#F3F1EA" d="M242 126 Q256 115 270 126 L393 226 Q404 235 404 250 V383 Q404 397 390 397 H122 Q108 397 108 383 V250 Q108 235 119 226 Z M156 356 H204 V286 A24 24 0 0 0 156 286 Z M232 356 H280 V286 A24 24 0 0 0 232 286 Z M308 356 H356 V286 A24 24 0 0 0 308 286 Z"/>
+</svg>
