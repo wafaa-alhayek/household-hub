@@ -50,7 +50,7 @@ Free plan = 300 credits/month, hard cap; at 0 the site pauses. **Each production
 - `agreedRules/{id}` (standing house rules promoted from a resolved case, تفاهم tab): `{id,text,sourceCaseId,sourceTitle,createdAt,updatedAt}`. Also fed into `buildJudgmentContext()` so the mediator is aware of prior agreements.
 - `pushSubs/{id}` (Web Push subscriptions, one per phone that enabled notifications): `{id,memberId,endpoint,keys,createdAt,updatedAt}`. Consumed server-side only, by `check-reminders.mjs`; not part of the manual (no-cloud) export/import code.
 - Merge rule everywhere: `mergeArrayById` = last-write-wins by `updatedAt`.
-- Per-phone localStorage only (never synced): `hh_fontsize_v1` (UI text size), `hh_lastseen_v1` (the "since you last looked" mark), `hh_choretalks_v1` (private chore conversations — never synced), `hh_chorenudge_v1` (nudge snoozes), `hh_masroufi_sent_v1` (purchases already handed to Masroufi), `hh_usage_v1` (usage counts, see below).
+- Per-phone localStorage only (never synced): `hh_fontsize_v1` (UI text size), `hh_lastseen_v1` (the "since you last looked" mark), `hh_choretalks_v1` (private chore conversations — never synced), `hh_chorenudge_v1` (nudge snoozes), `hh_masroufi_sent_v1` (purchases already handed to Masroufi), and, copied to the family, `hh_usage_v1` (usage counts, see below).
 
 ## Chore ↔ complaint bridge
 A missed chore can start a mediation case, in two directions. Both are gated on the **log**, never on someone's impression.
@@ -68,10 +68,12 @@ On Android, التسوق offers «تسجيل مشترياتي في مصروفي�
 - No shared login and no server between the two apps, on purpose.
 
 ## Usage counts
-Settings ← «شو عم يزبط وشو لأ» shows how often each flow was started and finished on this phone over 30 days, to find what is hard to use. `countUse(key)` adds to a daily tally in `hh_usage_v1`.
-- **Off until someone switches it on, on each phone.** Switching it off erases the counts (with undo).
-- Counts only: never typed or spoken words, names or clock times. Nothing from تفاهم or a private chore talk is counted, so never call `countUse()` there. The error tally says only that an error happened, not where.
-- Never synced and never sent. The person sees the exact text and copies it to whoever they choose.
+Settings ← «شو عم يزبط وشو لأ» shows how often each flow was started and finished over 30 days, for the house and per person, to find what is hard to use. The owner chose sharing it with the whole family (2026-12-30).
+- `countUse(key)` adds to a daily tally in `hh_usage_v1`; `pushUsage()` sends it in batches to `usage/{phone-member}`: `{id,memberId,days:{"YYYY-MM-DD":{key:n}},updatedAt}`. Not in `SYNCED_COLLECTIONS`: each phone writes only its own records.
+- On by default. Each person is told once on اليوم (`usageNotice()`), and can switch it off per phone, which erases that phone's records everywhere (with undo).
+- Counts only: never typed or spoken words. Nothing from تفاهم or a private chore talk, so never call `countUse()` there; `countError()` skips errors while one of those is open (`data-private`).
+- Not a score. Keep family order, and add no ranking or comparison.
+- Needs the `usage` block of `firestore.rules` published. Without it the page says the numbers are not getting through.
 
 ## Android app (`android-app/`)
 A Capacitor wrapper that packs this same `index.html` into an APK installed directly on the family's phones. The website still has no build step; only the wrapper does.

@@ -108,6 +108,14 @@ rules_version = '2';
 //        - updatedAt: number timestamp (required, > 0)
 //        - createdAt: optional number timestamp (> 0)
 //
+// 9. usage/{recordId}: how often each step was reached, one per person per phone
+//    - Document ID: string (matching data.id, 1-64 chars)
+//    - Fields:
+//        - id: string (required, immutable)
+//        - memberId: string (required, immutable, 1-50 chars)
+//        - days: map of date -> counts (required, max 31 entries)
+//        - updatedAt: number timestamp (required, > 0)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -338,6 +346,22 @@ service cloud.firestore {
              (!('notified' in data) || (data.notified is map));
     }
 
+    function isValidUsage(data, recordId) {
+      return data.keys().hasAll(['id', 'memberId', 'days', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'memberId', 'days', 'updatedAt']) &&
+             data.id is string &&
+             data.id == recordId &&
+             data.id.size() >= 1 &&
+             data.id.size() <= 64 &&
+             data.memberId is string &&
+             data.memberId.size() >= 1 &&
+             data.memberId.size() <= 50 &&
+             data.days is map &&
+             data.days.size() <= 31 &&
+             data.updatedAt is number &&
+             data.updatedAt > 0;
+    }
+
     // ===============================================================
     // Family Data Partition
     // ===============================================================
@@ -423,6 +447,15 @@ service cloud.firestore {
                          request.resource.data.id == resource.data.id &&
                          request.resource.data.from == resource.data.from &&
                          request.resource.data.about == resource.data.about;
+        allow delete: if isAuthenticated() && isValidFamilyId(familyId);
+      }
+
+      // 9. Usage Counts
+      match /usage/{recordId} {
+        allow read: if isAuthenticated() && isValidFamilyId(familyId);
+        allow create: if isAuthenticated() && isValidFamilyId(familyId) && isValidUsage(request.resource.data, recordId);
+        allow update: if isAuthenticated() && isValidFamilyId(familyId) && isValidUsage(request.resource.data, recordId) &&
+                         request.resource.data.memberId == resource.data.memberId;
         allow delete: if isAuthenticated() && isValidFamilyId(familyId);
       }
     }
