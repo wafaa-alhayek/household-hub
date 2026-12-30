@@ -50,7 +50,7 @@ Free plan = 300 credits/month, hard cap; at 0 the site pauses. **Each production
 - `agreedRules/{id}` (standing house rules promoted from a resolved case, تفاهم tab): `{id,text,sourceCaseId,sourceTitle,createdAt,updatedAt}`. Also fed into `buildJudgmentContext()` so the mediator is aware of prior agreements.
 - `pushSubs/{id}` (Web Push subscriptions, one per phone that enabled notifications): `{id,memberId,endpoint,keys,createdAt,updatedAt}`. Consumed server-side only, by `check-reminders.mjs`; not part of the manual (no-cloud) export/import code.
 - Merge rule everywhere: `mergeArrayById` = last-write-wins by `updatedAt`.
-- Per-phone localStorage only (never synced): `hh_fontsize_v1` (UI text size), `hh_lastseen_v1` (the "since you last looked" mark), `hh_choretalks_v1` (private chore conversations — never synced), `hh_chorenudge_v1` (nudge snoozes), `hh_masroufi_sent_v1` (purchases already handed to Masroufi).
+- Per-phone localStorage only (never synced): `hh_fontsize_v1` (UI text size), `hh_lastseen_v1` (the "since you last looked" mark), `hh_choretalks_v1` (private chore conversations — never synced), `hh_chorenudge_v1` (nudge snoozes), `hh_masroufi_sent_v1` (purchases already handed to Masroufi), `hh_usage_v1` (usage counts, see below).
 
 ## Chore ↔ complaint bridge
 A missed chore can start a mediation case, in two directions. Both are gated on the **log**, never on someone's impression.
@@ -66,6 +66,12 @@ On Android, التسوق offers «تسجيل مشترياتي في مصروفي�
 - The total is added up only when every chosen item has a price. Otherwise the person types it, because a partial sum looks right and is wrong.
 - Items count as handed over only once this page goes to the background, i.e. Masroufi really opened. The app cannot know whether the expense was then saved, so handed-over items stay in the list, unticked. That mark is per-phone and never synced.
 - No shared login and no server between the two apps, on purpose.
+
+## Usage counts
+Settings ← «شو عم يزبط وشو لأ» shows how often each flow was started and finished on this phone over 30 days, to find what is hard to use. `countUse(key)` adds to a daily tally in `hh_usage_v1`.
+- **Off until someone switches it on, on each phone.** Switching it off erases the counts (with undo).
+- Counts only: never typed or spoken words, names or clock times. Nothing from تفاهم or a private chore talk is counted, so never call `countUse()` there. The error tally says only that an error happened, not where.
+- Never synced and never sent. The person sees the exact text and copies it to whoever they choose.
 
 ## Android app (`android-app/`)
 A Capacitor wrapper that packs this same `index.html` into an APK installed directly on the family's phones. The website still has no build step; only the wrapper does.

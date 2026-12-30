@@ -249,7 +249,7 @@ const LS_STATE="hh_state_ar_v2", LS_ME="hh_me_ar_v1", LS_KEY="hh_api_key_v1", LS
       LS_PERSONA="hh_persona_v1", LS_BOOKRULES="hh_bookrules_v1", LS_BOOKMETA="hh_bookmeta_v1",
       LS_FAMILY="hh_family_code_v1", LS_USE_QURAN_FW="hh_use_quranfw_v1",
       LS_FONTSIZE="hh_fontsize_v1", LS_LASTSEEN="hh_lastseen_v1",
-      LS_CHORETALKS="hh_choretalks_v1", LS_NUDGESNOOZE="hh_chorenudge_v1", LS_MASROUFI="hh_masroufi_sent_v1";
+      LS_CHORETALKS="hh_choretalks_v1", LS_NUDGESNOOZE="hh_chorenudge_v1", LS_MASROUFI="hh_masroufi_sent_v1", LS_USAGE="hh_usage_v1";
 const NUDGE_WINDOW=14, NUDGE_MIN_MISSES=3, NUDGE_SNOOZE_DAYS=14;
 const FS_MIN=17, FS_MAX=28, FS_DEFAULT=19;
 const MEMBER_COLORS=["var(--m1)","var(--m2)","var(--m3)"];
@@ -261,6 +261,21 @@ function loadJSON(k,f){ try{ const r=localStorage.getItem(k); return r?JSON.pars
 function saveJSON(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 function lsGet(k){ try{ return localStorage.getItem(k)||""; }catch(e){ return ""; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+
+// ================= USAGE COUNTS =================
+// Plain daily tallies of which button or step was reached, on this phone only and
+// only after someone switches it on here. Never what was typed or said, never a
+// name or a clock time, and nothing at all about تفاهم or a private chore talk:
+// don't add a countUse() call to either.
+const USAGE_DAYS=30;
+const usageOn=()=>!!loadJSON(LS_USAGE,null);
+function setUsage(on){ if(on) saveJSON(LS_USAGE,{since:todayStr(),days:{}}); else try{ localStorage.removeItem(LS_USAGE); }catch(e){} }
+function countUse(k){ const u=loadJSON(LS_USAGE,null); if(!u) return;
+  const d=u.days[todayStr()]=u.days[todayStr()]||{}; d[k]=(d[k]||0)+1;
+  const ks=Object.keys(u.days).sort(); while(ks.length>USAGE_DAYS) delete u.days[ks.shift()];
+  saveJSON(LS_USAGE,u); }
+function usageTotals(){ const u=loadJSON(LS_USAGE,{days:{}}), from=addDays(todayStr(),1-USAGE_DAYS), t={};
+  Object.keys(u.days).filter(d=>d>=from).forEach(d=>Object.entries(u.days[d]).forEach(([k,n])=>{ t[k]=(t[k]||0)+n; })); return t; }
 
 function defaultState(){
   return { settings:{ members:[{id:"m1",name:"أنا"},{id:"m2",name:"الأخت"},{id:"m3",name:"الأم"}], profiles:{}, aiKey:"", updatedAt:0 },
@@ -906,7 +921,7 @@ function lastDone(c){
 function agoLabel(n){ return n<=0?"اليوم":n===1?"مبارح":n<=10?`قبل ${["","يوم","يومين","٣ أيام","٤ أيام","٥ أيام","٦ أيام","٧ أيام","٨ أيام","٩ أيام","١٠ أيام"][n]}`:`قبل ${ar(n)} يوم`; }
 function toggleChoreDone(id, dateStr){
   const c=state.chores.find(x=>x.id===id); if(!c) return; const ds=dateStr||todayStr();
-  if(c.log[ds] && c.log[ds].by===meId){ delete c.log[ds]; } else if(!c.log[ds]){ c.log[ds]={by:meId,at:Date.now()}; toast("يعطيك العافية!"); }
+  if(c.log[ds] && c.log[ds].by===meId){ delete c.log[ds]; } else if(!c.log[ds]){ c.log[ds]={by:meId,at:Date.now()}; countUse("done"); toast("يعطيك العافية!"); }
   const keys=Object.keys(c.log).sort(); while(keys.length>120) delete c.log[keys.shift()];
   touch(c); saveState(); if(cloud) cloud.push("chores",c); render();
 }
@@ -914,7 +929,7 @@ function deleteChore(id){ const it=state.chores.find(c=>c.id===id); if(!it) retu
   state.chores=state.chores.filter(c=>c.id!==id); saveState(); if(cloud) cloud.remove("chores",id); render();
   deleteWithUndo(`انحذفت: ${snap.title}`, ()=>{ state.chores.push(touch(snap)); saveState(); if(cloud) cloud.push("chores",snap); render(); }); }
 function addRestock(name,qty,price,note,bought){ const it=touch({id:uid(),name,qty:qty||"",price:price||"",note:note||"",status:bought?"bought":"needed",addedBy:meId,addedAt:Date.now(),boughtBy:bought?meId:null,boughtAt:bought?Date.now():null}); state.restock.push(it); saveState(); if(cloud) cloud.push("restock",it); render(); }
-function toggleRestock(id){ const r=state.restock.find(x=>x.id===id); if(!r) return; r.status=r.status==="needed"?"bought":"needed"; r.boughtBy=r.status==="bought"?meId:null; r.boughtAt=r.status==="bought"?Date.now():null; touch(r); saveState(); if(cloud) cloud.push("restock",r); render(); }
+function toggleRestock(id){ const r=state.restock.find(x=>x.id===id); if(!r) return; if(r.status==="needed") countUse("bought"); r.status=r.status==="needed"?"bought":"needed"; r.boughtBy=r.status==="bought"?meId:null; r.boughtAt=r.status==="bought"?Date.now():null; touch(r); saveState(); if(cloud) cloud.push("restock",r); render(); }
 function deleteRestock(id){ const it=state.restock.find(r=>r.id===id); if(!it) return; const snap=JSON.parse(JSON.stringify(it));
   state.restock=state.restock.filter(r=>r.id!==id); saveState(); if(cloud) cloud.remove("restock",id); render();
   deleteWithUndo(`انحذف: ${snap.name}`, ()=>{ state.restock.push(touch(snap)); saveState(); if(cloud) cloud.push("restock",snap); render(); }); }
@@ -1129,10 +1144,10 @@ function render(){
   }catch(e){ app.innerHTML=errorCard("عرض الصفحة",e); return; }
   try{ bindView(); }catch(e){ app.insertAdjacentHTML("afterbegin",errorCard("أزرار الصفحة",e)); }
   // Ticking an item half-way down a list must not throw the reader back to the top.
-  if(screen!==lastScreen){ lastScreen=screen; window.scrollTo(0,0); }
+  if(screen!==lastScreen){ lastScreen=screen; window.scrollTo(0,0); if(["today","chores","restock"].includes(currentView)) countUse("tab."+currentView); }
   syncBack();
 }
-function errorCard(where,e){ const msg=(e&&(e.stack||e.message))?String(e.stack||e.message):String(e);
+function errorCard(where,e){ countUse("error"); const msg=(e&&(e.stack||e.message))?String(e.stack||e.message):String(e);
   return `<div class="card err"><h3 class="badge-err">صار خطأ: ${esc(where)}</h3><p class="sub">صورة لهالرسالة بتساعد بالتصليح:</p><textarea readonly class="code">${esc(msg)}</textarea><button class="btn secondary" onclick="location.reload()">فتح التطبيق من جديد</button></div>`; }
 function head(title,sub){ return `<header class="head"><div><h1>${title}</h1>${sub?`<p class="meta">${sub}</p>`:""}</div></header>`; }
 
@@ -1208,6 +1223,7 @@ function openChoreSheet(id){
   on("done",()=>toggleChoreDone(id)); on("adjust",()=>openChoreTalkModal(id)); on("case",()=>startChoreCase(id)); on("del",()=>deleteChore(id));
 }
 function openNewChoreSheet(){
+  countUse("chore.start");
   let who=meId, freq="daily", days=[], rot=[];
   const el=openSheet(`<h2>مهمة جديدة</h2>
     <div class="field"><label class="f" for="ncTitle">شو المهمة؟</label><input type="text" id="ncTitle" placeholder="مثلًا: جلي الصحون"></div>
@@ -1227,7 +1243,7 @@ function openNewChoreSheet(){
   $("#ncAdd").onclick=()=>{ const t=$("#ncTitle").value.trim(); if(!t) return toast("اسم المهمة ناقص."); if(freq==="days"&&!days.length) return toast("ضايل اختيار يوم واحد على الأقل.");
     const r=freq==="anytime"?rot:[]; if(r.length===1) return toast("الدور بدّه اسمين على الأقل.");
     // a rotating job belongs to whoever's turn it is, so it must not be pinned to one person
-    el.close(); addChore(t, r.length?"anyone":who, freq, freq==="days"?days:[], r); toast(`انضافت: ${t}`); };
+    countUse("chore.saved"); el.close(); addChore(t, r.length?"anyone":who, freq, freq==="days"?days:[], r); toast(`انضافت: ${t}`); };
 }
 // What each person did and didn't do on one day. Grouped per person rather than
 // one flat list: on a shared calendar the useful question is "who did what", and
@@ -1319,16 +1335,17 @@ function openAddSheet(text,shop){
   const mic=el.querySelector("#omniMicBtn"); if(mic) mic.onclick=()=>{ const had=inp.value.trim(); el.close(); openVoice(had,shop); };
 }
 async function openVoice(before,shop){
+  countUse("voice.start");
   const type=()=>{ if(before||!shop) openAddSheet(before,shop); };   // the shopping tab already has its own box to type in
   const join=(t)=>[before,t].filter(Boolean).join("، ");
   if(IN_APP){   // the Android app has no Web Speech: use the phone's own speech window
     const sp=(m,o)=>window.Capacitor.nativePromise("SpeechRecognition",m,o||{});
     try{
-      if(!(await sp("available")).available){ toast("هالجوال ما فيه خدمة تحويل الحكي لكتابة."); return type(); }
-      if((await sp("requestPermissions")).speechRecognition!=="granted"){ toast("المايك مش مسموح للتطبيق. بيتفعّل من إعدادات الجوال."); return type(); }
-      const r=await sp("start",{language:"ar-PS",maxResults:1,popup:true,prompt:"احكي، وأنا بسمع"});
-      openAddSheet(join((r.matches||[])[0]||""),shop);
-    }catch(e){ if(String(e&&e.message)!=="0") toast("ما انسمع إشي. ممكن المحاولة مرة تانية أو الكتابة."); type(); }   // "0" = closed by the person
+      if(!(await sp("available")).available){ countUse("voice.blocked"); toast("هالجوال ما فيه خدمة تحويل الحكي لكتابة."); return type(); }
+      if((await sp("requestPermissions")).speechRecognition!=="granted"){ countUse("voice.blocked"); toast("المايك مش مسموح للتطبيق. بيتفعّل من إعدادات الجوال."); return type(); }
+      const r=await sp("start",{language:"ar-PS",maxResults:1,popup:true,prompt:"احكي، وأنا بسمع"}), said=(r.matches||[])[0]||"";
+      countUse(said?"voice.heard":"voice.empty"); openAddSheet(join(said),shop);
+    }catch(e){ if(String(e&&e.message)!=="0"){ countUse("voice.empty"); toast("ما انسمع إشي. ممكن المحاولة مرة تانية أو الكتابة."); } type(); }   // "0" = closed by the person
     return;
   }
   let text="", rec=null, failed="";
@@ -1340,11 +1357,12 @@ async function openVoice(before,shop){
     rec.onresult=(e)=>{ text=[base,[...e.results].map(r=>r[0].transcript.trim()).join("، ")].filter(Boolean).join("، "); out.textContent=join(text); };
     rec.onerror=(e)=>{ failed=e.error; };
     rec.onend=()=>{ mic.classList.remove("live"); rec=null; if(!el.isConnected||text) return;
+      countUse(failed==="not-allowed"||failed==="network"?"voice.blocked":"voice.empty");
       out.textContent=failed==="not-allowed"?"المايك مش مسموح. بيتفعّل من إعدادات المتصفح.":failed==="network"?"الصوت بدّه نت، وما في نت هلأ. الكتابة شغّالة.":"ما انسمع إشي. بكبسة على المايك بنجرّب مرة تانية."; };
     mic.classList.add("live"); out.textContent=join(text); rec.start(); };
   mic.onclick=()=>{ if(!rec) listen(); };
   el.querySelector("#vType").onclick=()=>{ el.close(); openAddSheet(join(text),shop); };
-  el.querySelector("#vDone").onclick=(e)=>{ const raw=join(text); if(!raw) return toast("لسّا ما انسمع إشي."); busy(e.currentTarget,()=>understand(raw,el,shop)); };
+  el.querySelector("#vDone").onclick=(e)=>{ const raw=join(text); if(!raw) return toast("لسّا ما انسمع إشي."); countUse("voice.heard"); busy(e.currentTarget,()=>understand(raw,el,shop)); };
   listen();
 }
 const sameThing=(a,b)=>{ a=stripTashkeel(a); b=stripTashkeel(b); return a.includes(b)||b.includes(a); };
@@ -1363,6 +1381,7 @@ async function understand(raw,layer,shop){
   layer.close();
   if(!rows.length&&local.choreSwap&&local.choreSwap.choreId) return openChoreTalkModal(local.choreSwap.choreId,raw);
   if(!rows.length){ const k=analyzeKudosLocal(raw); rows.push({ic:"heart",t:raw,m:`إشي عملته · ${effortLabel(k)}`,run:()=>addKudos(raw,k.category,k.effortTier)}); }
+  countUse("add.review");
   const el=openPage();
   const draw=()=>{ if(!rows.length){ el.close(); return openAddSheet(raw,shop); }
     el.innerHTML=pageHTML("هيك فهمت",0,`<div class="card" style="background:var(--chip);gap:4px;padding:14px 18px;"><span class="label dim">اللي انقال</span><span>«${esc(raw)}»</span></div>
@@ -1371,7 +1390,7 @@ async function understand(raw,layer,shop){
       `<button class="btn lg" id="omGo">${rows.length===1?"تنفيذ":`تنفيذ الكل (${ar(rows.length)})`}</button><button class="btn secondary" id="omEdit">تعديل الكلام</button>`);
     el.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ rows.splice(+b.dataset.i,1); draw(); });
     el.querySelector("#omEdit").onclick=()=>{ el.close(); openAddSheet(raw,shop); };
-    el.querySelector("#omGo").onclick=()=>{ el.close(); rows.forEach(r=>r.run()); render(); toast("تمام، كله انضاف."); }; };
+    el.querySelector("#omGo").onclick=()=>{ countUse("add.saved"); el.close(); rows.forEach(r=>r.run()); render(); toast("تمام، كله انضاف."); }; };
   draw();
 }
 // Tick off the matching missing item if there is one, otherwise record a new purchase.
@@ -1386,20 +1405,20 @@ function buyItem(it,note){
 const SETTINGS_GROUPS=[
   ["أنا والعيلة",[{k:"profile",ic:"people",t:"بطاقتي"},{k:"family",ic:"people",t:"العيلة والأسامي"},{k:"cloud",ic:"phone",t:"ربط الجوالات"},{k:"stats",ic:"list",t:"تقرير الشهر"}]],
   ["المساعد",[{k:"ai",ic:"chip",t:"وين بشتغل المساعد"},{k:"persona",ic:"spark",t:"طريقة تفكير المساعد"},{k:"quran",ic:"scale",t:"آيات وأحاديث عن العدل"},{k:"book",ic:"book",t:"قواعد من كتاب"}]],
-  ["هالجوال",[{k:"display",ic:"text",t:"حجم الخط"},{k:"notify",ic:"bell",t:"التنبيهات"},{k:"sync",ic:"turn",t:"نقل البيانات برمز"}]]
+  ["هالجوال",[{k:"display",ic:"text",t:"حجم الخط"},{k:"notify",ic:"bell",t:"التنبيهات"},{k:"usage",ic:"list",t:"شو عم يزبط وشو لأ"},{k:"sync",ic:"turn",t:"نقل البيانات برمز"}]]
 ];
 const sourceName=()=>({wllama:"على هالجوال",lan_hub:"مضيف العيلة",proxy:"عبر النت",cloud:"عبر النت",local:"عبر النت"}[aiSource()]||"الفهم السريع");
 const notifyOn=()=>IN_APP?appNotifyOn():!!myPushSub();
 function settingValue(k){ const n=getFontSize();
   return {family:[countAr(state.settings.members.length,"شخص واحد","شخصين","أشخاص","شخص")],cloud:cloudStatus==="on"?["مربوطة",1]:cloudStatus==="connecting"?["عم يربط…"]:cloudStatus==="error"?["في مشكلة"]:["مش مربوطة"],
-    ai:[sourceName(),1],quran:getUseQuranFW()?["شغّالة",1]:["مطفية"],display:[n<19?"صغير":n===19?"عادي":n<24?"كبير":"كبير كتير"],notify:notifyOn()?[IN_APP?"الساعة ٥ العصر":"شغّالة",1]:["مطفية"]}[k]; }
+    ai:[sourceName(),1],quran:getUseQuranFW()?["شغّالة",1]:["مطفية"],display:[n<19?"صغير":n===19?"عادي":n<24?"كبير":"كبير كتير"],usage:usageOn()?["شغّال",1]:["مطفي"],notify:notifyOn()?[IN_APP?"الساعة ٥ العصر":"شغّالة",1]:["مطفية"]}[k]; }
 function renderMore(){
   const nav=(t)=>`<div class="nav"><button class="icon-btn sm" ${settingsView?"data-set-back":`data-go="today"`} aria-label="رجوع">${svg("back")}</button><strong>${t}</strong></div>`;
   if(!settingsView) return nav("الإعدادات")+SETTINGS_GROUPS.map(([g,items],gi)=>`<section class="section" style="gap:8px;"><h2 class="meta" style="font-weight:600;padding-inline:6px;">${g}</h2><div class="list">
       ${items.filter(m=>(m.k!=="sync"||!cloud)&&(m.k!=="notify"||cloud||IN_APP)).map(m=>{ const v=settingValue(m.k); return `<button class="row" data-set="${m.k}">${svg(m.ic)}<span class="grow t-strong">${m.t}</span>${v?`<span class="value ${v[1]?"on":""}">${v[0]}</span>`:""}<span class="dim">${svg("fwd")}</span></button>`; }).join("")}
       ${gi===2?`<button class="row" id="switchUserBtn">${svg("turn")}<span class="grow t-strong">تبديل الشخص على هالجوال</span><span class="value">${esc(memberName(meId))}</span><span class="dim">${svg("fwd")}</span></button>`:""}</div></section>`).join("");
   const m=SETTINGS_GROUPS.flatMap(g=>g[1]).find(x=>x.k===settingsView);
-  const fn={profile:sProfile,family:sFamily,stats:sStats,cloud:sCloud,notify:sNotify,ai:sAI,quran:sQuran,persona:sPersona,book:sBook,sync:sSync,display:sDisplay}[settingsView];
+  const fn={profile:sProfile,family:sFamily,stats:sStats,cloud:sCloud,notify:sNotify,ai:sAI,quran:sQuran,persona:sPersona,book:sBook,sync:sSync,display:sDisplay,usage:sUsage}[settingsView];
   return nav(m.t)+fn();
 }
 function getFontSize(){ const n=parseInt(lsGet(LS_FONTSIZE)||"",10); return (n>=FS_MIN&&n<=FS_MAX)?n:FS_DEFAULT; }
@@ -1414,6 +1433,20 @@ function sProfile(){ return `<p class="sub">كلمتين عن حالك، عشا�
   <button class="btn" id="saveProfileBtn">حفظ بطاقتي</button>`; }
 function sFamily(){ return `${state.settings.members.map(m=>`<div class="inline" style="flex-wrap:nowrap;">${dot(m.id,1)}<input type="text" class="renameInput" data-id="${m.id}" value="${esc(m.name)}" aria-label="الاسم"></div>`).join("")}<button class="btn" id="saveNamesBtn">حفظ الأسامي</button>
   ${state.settings.members.filter(m=>m.id!==meId&&profileText(m.id)).map(m=>{ const p=getProfile(m.id); return `<div class="card"><h3 style="color:${memberInk(m.id)}">${esc(m.name)}</h3>${PROFILE_FIELDS.filter(f=>(p[f.key]||"").trim()).map(f=>`<div><span class="label dim">${esc(f.label)}</span><p>${esc(p[f.key])}</p></div>`).join("")}</div>`; }).join("")}`; }
+// [what it is, started, finished, extra troubles worth naming]
+const USAGE_FLOWS=[["الإضافة بالصوت","voice.start","voice.heard",[["voice.empty","ما انسمع إشي"],["voice.blocked","المايك أو خدمة الصوت مش متاحة"]]],["مراجعة «هيك فهمت»","add.review","add.saved",[]],
+  ["إضافة من فاتورة","receipt.start","receipt.saved",[["receipt.fail","الفاتورة ما انقرأت"]]],["التسجيل في «مصروفي»","masroufi.start","masroufi.saved",[["masroufi.fail","«مصروفي» ما فتح"]]],["مهمة جديدة","chore.start","chore.saved",[]]];
+const USAGE_COUNTS=[["tab.today","فتح صفحة اليوم"],["tab.chores","فتح صفحة البيت"],["tab.restock","فتح صفحة التسوق"],["done","مهام خلصت"],["bought","أغراض انشرت"],["error","أخطاء بالتطبيق"]];
+function usageText(){ const t=usageTotals(), n=k=>ar(t[k]||0), u=loadJSON(LS_USAGE,{});
+  return [`استعمال بيت العائلة، آخر ${ar(USAGE_DAYS)} يوم (من ${dateAr((u.since>addDays(todayStr(),1-USAGE_DAYS)?u.since:addDays(todayStr(),1-USAGE_DAYS))+"T12:00:00")})`,
+    ...USAGE_FLOWS.map(([l,a,b,x])=>`${l}: بدأت ${n(a)}، كملت ${n(b)}${x.filter(([k])=>t[k]).map(([k,w])=>`، ${w} ${n(k)}`).join("")}`),...USAGE_COUNTS.map(([k,l])=>`${l}: ${n(k)}`)].join("\n"); }
+function sUsage(){ const on=usageOn(), t=usageTotals(), n=k=>ar(t[k]||0);
+  return `<div class="card" style="flex-direction:row;align-items:center;"><span class="grow"><span class="t-strong">عدّ الاستعمال</span><span class="meta">أرقام بس، عشان نعرف شو صعب بالتطبيق ونصلّحه.</span></span><button class="toggle" id="usageSw" role="switch" aria-checked="${on}" aria-label="عدّ الاستعمال"></button></div>
+    ${priv("الأرقام بتضل على هالجوال. ما بينحفظ شو انكتب أو انحكى، ولا إشي عن صفحة تفاهم.")}
+    ${on?`<div class="list">${USAGE_FLOWS.map(([l,a,b,x])=>`<div class="row"><span class="grow"><span class="t-strong">${l}</span><span class="meta">بدأت ${n(a)} · كملت ${n(b)}</span>${x.filter(([k])=>t[k]).map(([k,w])=>`<span class="meta">${w}: ${n(k)}</span>`).join("")}</span></div>`).join("")}</div>
+    <div class="list">${USAGE_COUNTS.map(([k,l])=>`<div class="row"><span class="grow">${l}</span><span class="value">${n(k)}</span></div>`).join("")}</div>
+    <div class="card"><h3>مشاركة الأرقام</h3><p class="sub">هاد كل اللي بينتسخ. ما بيوصل لحدا إلا إذا انبعت باليد.</p><textarea readonly class="code" aria-label="الأرقام">${esc(usageText())}</textarea><button class="btn secondary" id="usageCopy">نسخ الأرقام</button></div>
+    <p class="meta center">إطفاء العدّ بيمسح الأرقام.</p>`:""}`; }
 // A record, not a race: people stay in the family's own order, with no medals.
 function sStats(){ const s=computeStats(30), max=Math.max(1,...state.settings.members.map(m=>s[m.id].done+s[m.id].kudos));
   return `<p class="sub">آخر ٣٠ يوم: المهام المجدولة، وكل إشي انعمل غيرها.</p>${state.settings.members.map(m=>{ const st=streakFor(m.id), x=s[m.id]; return `<section class="card"><h3 class="who">${dot(m.id,1)}${esc(m.name)}</h3>
@@ -1749,6 +1782,7 @@ async function callAIVision(instruction,imageDataUrl){
 // A photo and a pasted list end in the same place: every line can be fixed or
 // dropped before anything is added.
 function openReceiptSheet(){
+  countUse("receipt.start");
   const el=openSheet(`<h2>إضافة من فاتورة</h2>${proxyAvailable!==false?`<button class="btn lg" id="rcCam">${svg("camera")}تصوير الفاتورة</button>`:`<p class="sub">التصوير بدّه نت. اللصق شغّال بدون نت.</p>`}
     <div class="field"><label class="f" for="rcText">أو لصق قائمة مكتوبة</label><textarea id="rcText" placeholder="حليب ٢ بـ ١٥، خبز بـ ١٠"></textarea></div><button class="btn secondary" id="rcRead">قراءة القائمة</button>`);
   const cam=el.querySelector("#rcCam"); if(cam) cam.onclick=()=>{ el.close(); document.getElementById("receiptFile").click(); };
@@ -1757,12 +1791,12 @@ function openReceiptSheet(){
     if(!el.isConnected) return;
     const west=raw.replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)); let items=parseReceiptTextLocal(west).items||[];
     if(res.ok){ try{ const j=JSON.parse(res.text.match(/\{[\s\S]*\}/)[0]); if(j.items&&j.items.length) items=j.items; }catch(x){} }
-    items=cleanItems(items); if(!items.length) return toast("ما انقرأ ولا غرض. كل غرض بسطر أو بينهم فاصلة.");
+    items=cleanItems(items); if(!items.length) countUse("receipt.fail"); if(!items.length) return toast("ما انقرأ ولا غرض. كل غرض بسطر أو بينهم فاصلة.");
     el.close(); reviewReceipt(openPage(),items,true); }); };
 }
 const cleanItems=(a)=>(a||[]).filter(x=>x&&x.name).map(x=>({name:String(x.name).trim(),qty:String(x.qty==null?"":x.qty).trim(),price:String(x.price==null?"":x.price).trim()})).filter(x=>x.name);
 async function openReceiptModal(file){
-  const el=openPage(), fail=(t,s,extra)=>{ if(!el.isConnected) return; el.innerHTML=pageHTML("مراجعة الفاتورة",0,`<div class="card err" role="alert"><span class="t-strong">${t}</span><p class="sub">${s}</p></div>${extra||""}`,`<button class="btn lg" id="again">تصوير مرة تانية</button><button class="btn secondary" data-close>رجوع للتسوق</button>`); el.querySelector("#again").onclick=retake; };
+  const el=openPage(), fail=(t,s,extra)=>{ if(!el.isConnected) return; countUse("receipt.fail"); el.innerHTML=pageHTML("مراجعة الفاتورة",0,`<div class="card err" role="alert"><span class="t-strong">${t}</span><p class="sub">${s}</p></div>${extra||""}`,`<button class="btn lg" id="again">تصوير مرة تانية</button><button class="btn secondary" data-close>رجوع للتسوق</button>`); el.querySelector("#again").onclick=retake; };
   const retake=()=>{ el.close(); const f=document.getElementById("receiptFile"); if(f) f.click(); };
   el.innerHTML=pageHTML("مراجعة الفاتورة",0,`<div class="card"><h2>عم نقرأ الفاتورة…</h2><p class="sub">ثواني.</p></div>`);
   let dataUrl; try{ dataUrl=await compressImage(file,1200); }catch(e){ return fail("الصورة ما فتحت.",esc((e&&e.message)||e)); }
@@ -1785,7 +1819,7 @@ function reviewReceipt(el,items,typed,retake){
     sum();
     el.querySelectorAll("[data-n]").forEach(n=>n.oninput=()=>{ items[n.dataset.n].name=n.value; sum(); }); el.querySelectorAll("[data-p]").forEach(p=>p.oninput=()=>{ items[p.dataset.p].price=p.value; sum(); });
     el.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{ items.splice(+b.dataset.x,1); if(!items.length){ el.close(); return toast("ما انضاف إشي."); } draw(); });
-    const add=(fn,where)=>{ const keep=items.filter(i=>i.name.trim()); if(!keep.length) return toast("الأسامي ناقصة."); el.close(); keep.forEach(i=>fn({name:i.name.trim(),qty:i.qty||"",price:priceNum(i.price)?String(priceNum(i.price)):""})); toast(`انضاف ${itemsAr(keep.length)} لـ«${where}»`); };
+    const add=(fn,where)=>{ const keep=items.filter(i=>i.name.trim()); if(!keep.length) return toast("الأسامي ناقصة."); countUse("receipt.saved"); el.close(); keep.forEach(i=>fn({name:i.name.trim(),qty:i.qty||"",price:priceNum(i.price)?String(priceNum(i.price)):""})); toast(`انضاف ${itemsAr(keep.length)} لـ«${where}»`); };
     el.querySelector("#rcOk").onclick=()=>add(i=>buyItem(i,"من فاتورة"),"انشرى");
     const nd=el.querySelector("#rcNeed"); if(nd) nd.onclick=()=>add(i=>addRestock(i.name,i.qty,i.price,""),"ناقص"); const ag=el.querySelector("#rcAgain"); if(ag) ag.onclick=retake; };
   draw();
@@ -1809,6 +1843,7 @@ function masroufiLink(items,total){
   return "masroufi://add?"+[["amount",String(+total.toFixed(2))],["note",note],["category","groceries"],["on",on]].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join("&");
 }
 function openMasroufiModal(){
+  countUse("masroufi.start");
   const sent=new Set(masroufiSent()), items=myPurchases();
   const picked=new Set(items.filter(r=>!sent.has(boughtKey(r))).map(r=>r.id));
   const modal=openSheet(`<div><h2>تسجيل المشتريات في «مصروفي»</h2><p class="meta" style="margin-top:4px;">الأغراض اللي دفعت حقها، والمجموع.</p></div>
@@ -1832,11 +1867,11 @@ function openMasroufiModal(){
 function handToMasroufi(items,sum){
   // This page goes to the background when Masroufi opens. If it never does, the
   // app is probably not installed: say so, and don't mark anything as sent.
-  let opened=false;
-  const onHide=()=>{ if(document.visibilityState!=="hidden"||opened) return; opened=true;
+  let opened=false, late=false;   // late: already counted as "did not open"
+  const onHide=()=>{ if(document.visibilityState!=="hidden"||opened) return; opened=true; if(!late) countUse("masroufi.saved");
     saveJSON(LS_MASROUFI,[...new Set([...masroufiSent(),...items.map(boughtKey)])].slice(-300)); render(); };
   document.addEventListener("visibilitychange",onHide);
-  setTimeout(()=>{ if(!opened) toast("«مصروفي» ما فتح. ممكن مش مركّب على هالجوال."); },3500);
+  setTimeout(()=>{ if(opened) return; late=true; countUse("masroufi.fail"); toast("«مصروفي» ما فتح. ممكن مش مركّب على هالجوال."); },3500);
   setTimeout(()=>document.removeEventListener("visibilitychange",onHide),15000);
   location.href=masroufiLink(items,sum);
 }
@@ -1934,6 +1969,10 @@ function bindView(){
       const sk=$("saveKeyBtn"); if(sk) sk.onclick=()=>{ const v=$("apiKeyInput").value.trim(); if(!v) return toast("المفتاح ناقص."); const share=$("shareKeyCheck")?$("shareKeyCheck").checked:false; if(share&&cloud){ state.settings.aiKey=v; pushSettings(); lsSet(LS_KEY,""); toast("انحفظ، ووصل لجوالات العيلة."); } else { lsSet(LS_KEY,v); toast("انحفظ على هذا الجوال."); } render(); };
       const ck=$("clearKeyBtn"); if(ck) ck.onclick=()=>{ lsSet(LS_KEY,""); if(cloud){ state.settings.aiKey=""; pushSettings(); } toast("انحذف."); render(); };
     }
+    if(settingsView==="usage"){
+      $("usageSw").onclick=()=>{ const old=loadJSON(LS_USAGE,null); setUsage(!old); render(); if(old) deleteWithUndo("وقف العدّ وانمسحت الأرقام.",()=>{ saveJSON(LS_USAGE,old); render(); }); };
+      const uc=$("usageCopy"); if(uc) uc.onclick=()=>{ document.querySelector("#app textarea.code").select(); (navigator.clipboard?navigator.clipboard.writeText(usageText()):Promise.reject()).then(()=>toast("انتسخت الأرقام")).catch(()=>toast("النص محدّد، وبينتسخ بكبسة طويلة عليه.")); };
+    }
     if(settingsView==="display"){
       $("fsDown").onclick=()=>setFontSize(getFontSize()-1);
       $("fsUp").onclick=()=>setFontSize(getFontSize()+1);
@@ -1955,8 +1994,8 @@ function bindView(){
 
 // ================= BOOT =================
 let cloudStarted=false; function initCloudOnce(){ if(cloudStarted) return; cloudStarted=true; initCloud(); }
-window.addEventListener("error",ev=>{ try{ toast("صار خطأ: "+(ev.message||"مش معروف")); }catch(e){} });
-window.addEventListener("unhandledrejection",ev=>{ try{ toast("صار خطأ: "+((ev.reason&&(ev.reason.code||ev.reason.message))||"مش معروف")); }catch(e){} });
+window.addEventListener("error",ev=>{ try{ countUse("error"); toast("صار خطأ: "+(ev.message||"مش معروف")); }catch(e){} });
+window.addEventListener("unhandledrejection",ev=>{ try{ countUse("error"); toast("صار خطأ: "+((ev.reason&&(ev.reason.code||ev.reason.message))||"مش معروف")); }catch(e){} });
 document.querySelectorAll(".tab").forEach(t=>{ const [ic,l]=TABS[t.dataset.view]; t.innerHTML=`<span class="pill">${svg(ic)}</span>${l}`; });
 document.getElementById("addBar").innerHTML=`${canSpeak()?`<button class="mic-btn" id="addVoice" aria-label="إضافة بالصوت">${svg("mic")}</button>`:""}<button class="btn add-pill" id="addText">${svg("plus")}إضافة</button>`;
 document.getElementById("addText").onclick=()=>openAddSheet(); { const v=document.getElementById("addVoice"); if(v) v.onclick=()=>openVoice(""); }
