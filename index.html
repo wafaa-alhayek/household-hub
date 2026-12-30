@@ -529,9 +529,34 @@ function normalizeOmni(p){
     choreDone:arr(p.choreDone).map(x=>String((x&&x.title)||x||"")).filter(Boolean),
     kudosAdd:arr(p.kudosAdd).map(x=>typeof x==="string"?{text:x}:x).filter(x=>x&&x.text).map(x=>({text:String(x.text),category:String(x.category||"عام"),effortTier:Math.min(3,Math.max(1,parseInt(x.effortTier)||1))})) };
 }
+// Finished jobs, read on the phone. «خلص» means both "ran out" and "finished", so what
+// comes after it decides: «خلص الحليب» is shopping, «خلصت الغسيل» is a job.
+const DONE_VERBS={جليت:"جلي",غسلت:"غسيل|غسل",كنست:"كنس|تكنيس",شطفت:"شطف",مسحت:"مسح",رتبت:"ترتيب",نظفت:"تنظيف",كبيت:"كب|رمي",رميت:"رمي|كب",سقيت:"سقي|سقايه|ري",عبيت:"تعبايه|تعبئه",شحنت:"شحن",طبخت:"طبخ|طبيخ",نشرت:"نشر",طويت:"طوي|طي",لميت:"لم",كويت:"كوي|كي",خبزت:"خبز",عجنت:"عجن|عجين",صلحت:"تصليح",جهزت:"تجهيز",وديت:"توديه|توصيل",سويت:"",عملت:"",انجزت:""};
+const DONE_ALONE=/^(جليت|كنست|شطفت|سقيت|طبخت|نشرت|كويت)$/;   // these name the job by themselves; «غسلت» could be the car
+const DONE_WORK=/^(جلي|غسيل|كنس|شطف|مسح|ترتيب|تنظيف|سقي|تعبايه|طبخ|نشر|طوي|طي|كوي|كي|لم|كب|رمي|شغل|مهمه|مهام)$/, DONE_PLACE=/^(مطبخ|صاله|حمام|حمامات|درج|زباله|صحون|ارض|غرفه|غرف)$/;
+const doneWords=(t)=>stripTashkeel(t).replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").split(/[^\u0621-\u064A0-9]+/).filter(Boolean).map(w=>w.replace(/^و?ال(?=..)/,"")).filter(w=>w.length>1);
+// null = not about a job; otherwise which chores it finished, or that it says it is not done yet.
+function doneTask(clause){
+  const w=doneWords(clause), bare=w.map(x=>x.replace(/^و(?=....)/,"")), verb=bare.find(x=>DONE_VERBS[x]!==undefined), fin=bare.findIndex(x=>/^خلص(ت|نا|ته|تها|ناه|ناها)?$/.test(x));
+  if(!verb&&fin<0) return null;
+  const rest=bare.filter((x,i)=>i!==fin&&!/^(من|كل|انا|احنا|اليوم|يوم|هلا|هلق|كمان|لسا|لسه|ما|مش|يا|جماعه)$/.test(x));
+  const titles=state.chores.map(c=>({title:c.title,w:doneWords(c.title)}));
+  if(!verb&&!(rest.length&&(DONE_WORK.test(rest[0])||(rest.length===1&&DONE_PLACE.test(rest[0]))||(w[fin+1]==="من")||titles.some(t=>t.w.length>1&&t.w.join(" ")===rest.join(" "))))) return null;
+  if(/^(ما|مش|لسا|لسه)$/.test(bare[(verb?bare.indexOf(verb):fin)-1]||"")) return {not:true,chores:[]};
+  const job=verb&&DONE_VERBS[verb]?DONE_VERBS[verb].split("|"):[];
+  const same=(x,r)=>r===x||(x.length>3&&r.includes(x));
+  const scored=titles.map(t=>{ const act=t.w.some(x=>job.includes(x)), hit=t.w.filter(x=>rest.some(r=>same(x,r)));
+    const real=t.w.length===1||hit.some(x=>!DONE_WORK.test(x));   // «كنس» alone does not say which floor
+    return {t,n:hit.length&&real?hit.length*2+(act?1:0):(act&&t.w.length===1&&(DONE_ALONE.test(verb)||w.length===1)?1:0)}; }).filter(x=>x.n);
+  // Each thing named gets its best match, so «نظفت المطبخ والحمام» finishes both.
+  const out=new Set(), best=(list)=>{ const top=Math.max(...list.map(x=>x.n)); list.forEach(x=>{ if(x.n===top) out.add(x.t.title); }); };
+  rest.forEach(r=>{ const l=scored.filter(x=>x.t.w.some(y=>same(y,r))); if(l.length) best(l); });
+  if(!out.size&&scored.length) best(scored);
+  return {not:false,chores:[...out]};
+}
 function parseOmniCaptureLocal(rawText){
-  const out = { restockAdd:[], restockBought:[], choreDone:[], choreSwap:null, kudosAdd:[] };
-  const clauses = String(rawText||"").split(/[،,.\n]+|(?:\s+و(?=(?:ناقص|بدنا|خلص|اشتر|جبت|سويت|عملت|رتبت|نظفت|غسلت|جليت|كنست|مسحت|طبخت|خبزت|كبيت|رميت|صل[ّ]?حت|عب[ّ]?يت|شحنت|بكرة|ما رح|مش رح)))/g).map(s=>s.trim()).filter(Boolean);
+  const out = { restockAdd:[], restockBought:[], choreDone:[], choreSwap:null, kudosAdd:[], notDone:false };
+  const clauses = String(rawText||"").split(/[،,.!؟?\n]+|\s+بس\s+|(?:\s+و(?=(?:ناقص|بدنا|خل[ّ]?ص|نشرت|طويت|كويت|لم[ّ]?يت|شطفت|سقيت|عجنت|جه[ّ]?زت|ود[ّ]?يت|ما |لس[ّ]?[اه] |اشتر|جبت|سويت|عملت|رت[ّ]?بت|نظ[ّ]?فت|غس[ّ]?لت|جليت|كن[ّ]?ست|مس[ّ]?حت|طبخت|خبزت|كب[ّ]?يت|رميت|صل[ّ]?حت|عب[ّ]?يت|شحنت|بكرة|ما رح|مش رح)))/g).map(s=>s.trim()).filter(Boolean);
 
   clauses.forEach(cl => {
     const clean = stripTashkeel(cl);
@@ -541,18 +566,17 @@ function parseOmniCaptureLocal(rawText){
       out.choreSwap = { choreId: matchedChore?matchedChore.id:"", choreTitle: matchedChore?matchedChore.title:cl, reason: cl };
       return;
     }
-    // 2. Check existing chore completion
-    let matchedDone = false;
-    state.chores.forEach(c => {
-      const words = stripTashkeel(c.title).split(/\s+/).filter(w=>w.length>2);
-      if(words.length && words.some(w=>clean.includes(w)) && /سويت|عملت|خلصت|أنجزت|انجزت|رميت|كبيت|غسلت|جليت|كنست|سقيت|رتبت|نظفت|مسحت|عبيت|شحنت/.test(clean)){
-        if(!out.choreDone.includes(c.title)) out.choreDone.push(c.title);
-        matchedDone = true;
-      }
-    });
+    // 2. Something finished: a chore on the list, or else something done
+    const job = doneTask(cl);
+    if(job){
+      if(job.not) out.notDone = true;
+      else if(job.chores.length) job.chores.forEach(t=>{ if(!out.choreDone.includes(t)) out.choreDone.push(t); });
+      else { const k = analyzeKudosLocal(cl); out.kudosAdd.push({text:cl, category:k.category, effortTier:k.effortTier}); }
+      return;
+    }
     // 3. Check restock needed ("ناقصنا...", "خلص...", "بدنا...")
     if(/ناقص|خلص|قرب يخلص|بدنا نجيب|بدنا نشتري|نحتاج|هاتوا|جيبوا|^بدنا\s/.test(clean)){
-      const itemPart = cl.replace(/^(يا جماعة|ترى|كمان|و)?\s*(ناقصنا|ناقص|خلصوا|خلصنا|خلصت|خلص|قرب يخلص|بدنا نجيب|بدنا نشتري|بدنا|نحتاج|هاتوا|جيبوا)\s*/i,"").trim();
+      const itemPart = clean.replace(/^(يا جماعة|ترى|كمان|و)?\s*(ناقصنا|ناقص|خلصوا|خلصنا|خلصت|خلص|قرب يخلص|بدنا نجيب|بدنا نشتري|بدنا|نحتاج|هاتوا|جيبوا)\s*/i,"").trim();
       itemPart.split(/\s+و(?!رق|رد|سادة|صلة|جبة|قية)(?=[أ-يa-zA-Z0-9])/g).forEach(piece => {
         const p = piece.replace(/(خلصوا|خلصت|خلص|ناقص)$/,"").trim();
         if(!p) return;
@@ -571,11 +595,6 @@ function parseOmniCaptureLocal(rawText){
         if(name) out.restockBought.push({name, price:prMatch?prMatch[1]:""});
       });
       return;
-    }
-    // 5. Unscheduled household contribution -> Kudos
-    if(!matchedDone && /رتبت|نظفت|غسلت|جليت|كبيت|سقيت|طبخت|صلحت|عبيت|شحنت|وديت|مسحت|كنست|عجنت|خبزت|جهزت/.test(clean)){
-      const meta = analyzeKudosLocal(cl);
-      out.kudosAdd.push({text:cl, category:meta.category, effortTier:meta.effortTier});
     }
   });
   return out;
@@ -1337,7 +1356,7 @@ const canSpeak=()=>IN_APP||!!webSpeech();
 // On the shopping tab a bare list («حليب وخبز») means missing items. Anything
 // the parser already recognises (bought, finished, done) keeps its own meaning.
 function shopWords(raw){ return raw.split(/[،,.\n]+/).map(c=>c.trim().replace(/^(?:(?:و?بدي|و?بدنا|و?لازم|و?محتاجين|نجيب|نشتري|أجيب|اجيب|أشتري|اشتري)\s+)+/,"")).filter(Boolean)
-  .map(c=>{ const p=parseOmniCaptureLocal(c); return p.restockAdd.length||p.restockBought.length||p.choreDone.length||p.kudosAdd.length?c:"ناقصنا "+c; }).join("، "); }
+  .map(c=>{ const p=parseOmniCaptureLocal(c); return p.restockAdd.length||p.restockBought.length||p.choreDone.length||p.kudosAdd.length||p.notDone?c:"ناقصنا "+c; }).join("، "); }
 const sayHint=(shop)=>shop?"الأغراض الناقصة ورا بعض، مثل: حليب وخبز وبيض.":"جملة وحدة بتكفي: شو ناقص، وشو خلص.";
 function openAddSheet(text,shop){
   const el=openSheet(`<div><h2>${shop?"إضافة للتسوق":"إضافة"}</h2><p class="meta" style="margin-top:4px;">${sayHint(shop)}</p></div>
@@ -1387,12 +1406,13 @@ async function understand(raw,layer,shop){
   const rows=[];
   p.restockAdd.forEach(r=>rows.push({ic:"shop",t:r.name+(r.qty?` · ${ar(r.qty)}`:""),m:"ناقص · بينضاف للتسوق",run:()=>addRestock(r.name,r.qty,r.price,r.note)}));
   p.restockBought.forEach(({name,price})=>rows.push({ic:"shop",t:name+(priceNum(price)?` · ${money(priceNum(price))}`:""),m:"انشرى",run:()=>buyItem({name,price})}));
-  p.choreDone.forEach(title=>{ const ch=state.chores.find(x=>sameThing(x.title,title));
+  p.choreDone.forEach(title=>{ const ch=state.chores.find(x=>x.title===title)||state.chores.find(x=>sameThing(x.title,title));
     if(ch) rows.push({ic:"check",t:ch.title,m:"مهمة اليوم · خلصت",run:()=>{ if(!ch.log[todayStr()]) toggleChoreDone(ch.id); }});
     else { const k=analyzeKudosLocal(title); p.kudosAdd.push({text:title,category:k.category,effortTier:k.effortTier}); } });   // no such chore: keep it as something done, never drop it
   p.kudosAdd.forEach(k=>rows.push({ic:"heart",t:k.text,m:`إشي عملته · ${effortLabel(k)}`,run:()=>addKudos(k.text,k.category,k.effortTier)}));
   layer.close();
   if(!rows.length&&local.choreSwap&&local.choreSwap.choreId) return openChoreTalkModal(local.choreSwap.choreId,raw);
+  if(!rows.length&&local.notDone) return toast("ما تسجّل إشي، لأنه لسّا ما خلص.");
   if(!rows.length){ const k=analyzeKudosLocal(raw); rows.push({ic:"heart",t:raw,m:`إشي عملته · ${effortLabel(k)}`,run:()=>addKudos(raw,k.category,k.effortTier)}); }
   countUse("add.review");
   const el=openPage();
